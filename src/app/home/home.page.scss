@@ -602,3 +602,159 @@ p {
     }
   }
 }
+
+/* CAMPANA DE RECORDATORIOS (barra superior) */
+.campana {
+  position: relative;
+  display: inline-flex;
+
+  ion-icon {
+    font-size: 1.5rem;
+  }
+
+  .campana-badge {
+    position: absolute;
+    top: -6px;
+    right: -8px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: #ef4444;
+    color: #ffffff;
+    font-size: 0.68rem;
+    font-weight: 800;
+    line-height: 18px;
+    text-align: center;
+    box-shadow: 0 0 0 2px #177c4d;
+  }
+}
+
+/* TARJETA DE RECORDATORIOS DE PRÉSTAMOS */
+.recordatorios-card {
+  background: #ffffff;
+  border: 1px solid #fde68a;
+  border-left: 5px solid #f59e0b;
+  border-radius: 16px;
+  padding: 14px;
+  margin-bottom: 1.5rem;
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.12);
+
+  .rec-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+
+    .rec-head-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: #fef3c7;
+      color: #d97706;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+
+      ion-icon {
+        font-size: 1.5rem;
+      }
+    }
+
+    h3 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 800;
+      color: #0f172a;
+    }
+
+    span {
+      font-size: 0.78rem;
+      color: #92400e;
+      font-weight: 600;
+    }
+  }
+
+  .rec-fila {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    margin-top: 8px;
+    border-radius: 12px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+
+    &.vencido {
+      background: #fef2f2;
+      border-color: #fecaca;
+
+      .rec-tiempo strong {
+        color: #b91c1c;
+      }
+    }
+
+    .rec-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .rec-cliente {
+      font-size: 0.92rem;
+      font-weight: 800;
+      color: #0f172a;
+      margin-bottom: 3px;
+    }
+
+    .rec-linea,
+    .rec-tiempo {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.78rem;
+      color: #475569;
+      margin-top: 2px;
+
+      ion-icon {
+        font-size: 0.95rem;
+        flex-shrink: 0;
+        color: #d97706;
+      }
+    }
+
+    .rec-tiempo strong {
+      color: #b45309;
+    }
+
+    .rec-restante {
+      margin-top: 3px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #be123c;
+    }
+
+    .btn-recordar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: #16a34a;
+      color: #ffffff;
+      font-size: 0.78rem;
+      font-weight: 800;
+      cursor: pointer;
+
+      ion-icon {
+        font-size: 1.1rem;
+      }
+
+      &:active {
+        background: #15803d;
+      }
+    }
+  }
+}

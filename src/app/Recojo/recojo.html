@@ -50,8 +50,8 @@
       <p class="hint-identificacion">Escriba el código, escanee el QR o fotografíe el troquelado.</p>
 
       <div class="ver-lista-link" (click)="abrirModalListaCilindros()">
-        <ion-icon name="list-outline"></ion-icon>
-        <span>¿No tienes el código? Ver los cilindros que salieron (por recoger)</span>
+        <ion-icon name="time-outline"></ion-icon>
+        <span>Historial del recojo</span>
       </div>
     </ion-card-content>
   </ion-card>
@@ -87,6 +87,30 @@
           <ion-icon name="time-outline"></ion-icon>
           <span><strong>Estado físico registrado:</strong> {{ cilindroEncontrado.estado_fisico || 'No registrado' }}</span>
         </div>
+
+        <!-- Préstamo y pago de la salida (si los tuvo) -->
+        <ng-container *ngIf="cilindroEncontrado._prestamo as p">
+          <span class="label" *ngIf="p.vence || (p.total !== null && p.aCuenta !== null)" style="display: block; margin-top: 10px;">PRÉSTAMO Y PAGO</span>
+          <div class="location-tag" *ngIf="p.vence">
+            <ion-icon name="time-outline"></ion-icon>
+            <span><strong>Termina el préstamo:</strong> {{ formatoFechaHora(p.vence) }}
+              <span *ngIf="prestamoVencido(p)" style="color: #b91c1c; font-weight: 700;">(ya venció)</span></span>
+          </div>
+          <ng-container *ngIf="p.total !== null && p.aCuenta !== null">
+            <div class="location-tag">
+              <ion-icon name="cash-outline"></ion-icon>
+              <span><strong>Monto total:</strong> {{ formatoMontoPrestamo(p.moneda, p.total) }}</span>
+            </div>
+            <div class="location-tag">
+              <ion-icon name="cash-outline"></ion-icon>
+              <span><strong>Dejó a cuenta:</strong> {{ formatoMontoPrestamo(p.moneda, p.aCuenta) }}</span>
+            </div>
+            <div class="location-tag">
+              <ion-icon name="cash-outline"></ion-icon>
+              <span><strong>Resta por pagar:</strong> {{ formatoMontoPrestamo(p.moneda, p.restante !== null ? p.restante : (p.total - p.aCuenta)) }}</span>
+            </div>
+          </ng-container>
+        </ng-container>
       </div>
     </ion-card-content>
   </ion-card>
@@ -210,23 +234,40 @@
 
         <div style="padding: 12px;" *ngIf="!cargandoLista">
           <ion-list style="background: transparent; padding: 0;">
-            <div *ngFor="let cil of cilindrosEnSalidaFiltrados" (click)="seleccionarCilindroDeLista(cil)"
-              style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.04); cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+            <div class="fila-cilindro" *ngFor="let cil of cilindrosEnSalidaFiltrados" (click)="seleccionarCilindroDeLista(cil)">
 
-              <div style="flex: 1; overflow: hidden;">
-                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
-                  <span style="font-size: 0.88rem; font-weight: 800; color: #0f172a;">Serie: {{ cil.numero_serie }}</span>
-                  <span class="chip-gas" [ngClass]="obtenerClaseBadgeGas(cil.tipo_gas)">
-                    {{ cil.tipo_gas || 'GAS' }}
+              <div class="fila-icono">
+                <ion-icon name="cube-outline"></ion-icon>
+              </div>
+
+              <div class="fila-datos">
+                <div class="fila-serie">
+                  <span class="serie-texto">{{ cil.numero_serie }}</span>
+                  <span class="chip-gas" *ngIf="cil.tipo_gas" [ngClass]="obtenerClaseBadgeGas(cil.tipo_gas)">
+                    {{ cil.tipo_gas }}
                   </span>
                 </div>
-                <div style="font-size: 0.8rem; color: #475569; display: flex; align-items: center; gap: 4px;">
-                  <ion-icon name="person-outline" style="font-size: 0.95rem; color: #0d9488;"></ion-icon>
-                  {{ cil._clienteNombre || cil.poseedor_actual || 'Cliente no especificado' }}
+
+                <div class="fila-meta">
+                  <div class="meta-linea">
+                    <ion-icon name="water-outline"></ion-icon>
+                    <span><strong>Capacidad:</strong> {{ capacidadTexto(cil) || 'No registrada' }}</span>
+                  </div>
+                  <div class="meta-linea">
+                    <ion-icon name="person-outline"></ion-icon>
+                    <span>{{ cil._clienteNombre || cil.poseedor_actual || 'Cliente no especificado' }}</span>
+                  </div>
                 </div>
               </div>
 
-              <ion-icon name="chevron-forward-outline" style="color: #cbd5e1; font-size: 1.1rem; flex-shrink: 0;"></ion-icon>
+              <div class="fila-acciones">
+                <ion-button *ngIf="cil._est?.clienteId" size="small" color="success"
+                  (click)="recordarAlCliente(cil, $event)">
+                  <ion-icon slot="start" [name]="cil._medioAlerta === 'CORREO' ? 'mail-outline' : 'logo-whatsapp'"></ion-icon>
+                  Recordar
+                </ion-button>
+                <ion-icon name="chevron-forward-outline" class="fila-flecha"></ion-icon>
+              </div>
             </div>
 
             <div *ngIf="cilindrosEnSalidaFiltrados.length === 0"

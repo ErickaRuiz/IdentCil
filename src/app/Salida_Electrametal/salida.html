@@ -47,15 +47,25 @@
       </div>
       <p class="hint-identificacion">Escriba el número, escanee el QR o fotografíe el troquelado.</p>
 
-      <!-- Selector de Cliente / Empresa DESTINO (a quién se le entrega) -->
+      <!-- ¿A quién se le entrega? Cliente o Proveedor (cada uno con su propia lista) -->
+      <div class="tipo-destino">
+        <button type="button" class="tipo-btn" [class.activo]="tipoDestino === 'CLIENTE'" (click)="elegirTipoDestino('CLIENTE')">
+          <ion-icon name="person-outline"></ion-icon> Cliente
+        </button>
+        <button type="button" class="tipo-btn" [class.activo]="tipoDestino === 'PROVEEDOR'" (click)="elegirTipoDestino('PROVEEDOR')">
+          <ion-icon name="storefront-outline"></ion-icon> Proveedor
+        </button>
+      </div>
+
+      <!-- Selector de Cliente / Proveedor DESTINO (a quién se le entrega) -->
       <div class="full-field">
         <div class="client-selector-box" (click)="abrirModalBuscador()">
           <div style="flex: 1; overflow: hidden;">
-            <div class="selector-title">Destino: Persona / Empresa que lo llevará</div>
+            <div class="selector-title">{{ tipoDestino === 'CLIENTE' ? 'Destino: Cliente que lo llevará' : 'Destino: Proveedor que lo llevará' }}</div>
             <div class="selector-value">
-              {{ obtenerNombreEntidadSeleccionada() || 'Toca para buscar receptor...' }}
+              {{ obtenerNombreEntidadSeleccionada() || (tipoDestino === 'CLIENTE' ? 'Toca para buscar cliente...' : 'Toca para buscar proveedor...') }}
             </div>
-            <div class="selector-direccion" *ngIf="entidadSeleccionadaId">
+            <div class="selector-direccion" *ngIf="destinoSeleccionadoId">
               📍 {{ obtenerDireccionEntidadSeleccionada() || 'Sin dirección registrada' }}
             </div>
           </div>
@@ -77,34 +87,106 @@
         </ion-item>
       </div>
 
-      <!-- Días de préstamo: define la fecha en que se recogerá el cilindro y cuándo se enviarán los recordatorios -->
+      <!-- Préstamo: por horas o por días, con avisos programados y garantía opcional -->
       <div class="full-field">
         <div class="prestamo-box">
           <div class="prestamo-title">
             <ion-icon name="calendar-outline"></ion-icon>
-            Días de préstamo
+            Préstamo
           </div>
 
-          <ion-item fill="outline" class="custom-select">
-            <ion-label position="stacked">¿Cuántos días se le presta?</ion-label>
-            <ion-input type="number" inputmode="numeric" min="1" max="365" placeholder="Ej. 7 (vacío = sin préstamo)"
-              [ngModel]="diasPrestamo" (ionInput)="onDiasPrestamoInput($event)"></ion-input>
-          </ion-item>
-
-          <div class="prestamo-chips">
-            <button type="button" class="chip-dias" *ngFor="let d of opcionesDiasPrestamo"
-              [class.activo]="diasPrestamo === d" (click)="seleccionarDiasPrestamo(d)">
-              {{ d }} días
-            </button>
+          <div class="prestamo-modos">
+            <button type="button" class="modo-btn" [class.activo]="modoPrestamo === 'NINGUNO'" (click)="elegirModoPrestamo('NINGUNO')">Sin préstamo</button>
+            <button type="button" class="modo-btn" [class.activo]="modoPrestamo === 'HORAS'" (click)="elegirModoPrestamo('HORAS')">Por horas</button>
+            <button type="button" class="modo-btn" [class.activo]="modoPrestamo === 'DIAS'" (click)="elegirModoPrestamo('DIAS')">Por días</button>
           </div>
 
-          <div class="prestamo-vence" *ngIf="fechaVencimiento as venc">
-            <ion-icon name="time-outline"></ion-icon>
-            <span>Vence el <strong>{{ venc | date:'dd/MM/yyyy' }}</strong>. Se avisará 2 días antes, 1 día antes y el mismo día.</span>
-          </div>
+          <ng-container *ngIf="modoPrestamo !== 'NINGUNO'">
+            <ion-item fill="outline" class="custom-select">
+              <ion-label position="stacked">{{ modoPrestamo === 'HORAS' ? '¿Cuántas horas se le presta?' : '¿Cuántos días se le presta?' }}</ion-label>
+              <ion-input type="number" inputmode="numeric" min="1" [max]="modoPrestamo === 'HORAS' ? 720 : 365"
+                [placeholder]="modoPrestamo === 'HORAS' ? 'Ej. 6' : 'Ej. 7'"
+                [ngModel]="cantidadPrestamo" (ionInput)="onCantidadPrestamoInput($event)"></ion-input>
+            </ion-item>
 
-          <div class="prestamo-remitente" *ngIf="diasPrestamo">
-            Los avisos saldrán de ELECTRAMETAL — WhatsApp {{ EMPRESA_WHATSAPP }} · {{ EMPRESA_CORREO }}
+            <div class="prestamo-chips">
+              <button type="button" class="chip-dias" *ngFor="let n of opcionesCantidad"
+                [class.activo]="cantidadPrestamo === n" (click)="elegirCantidadPrestamo(n)">
+                {{ n }} {{ textoUnidad(n) }}
+              </button>
+            </div>
+
+            <div class="prestamo-vence" *ngIf="vencimiento as venc">
+              <ion-icon name="time-outline"></ion-icon>
+              <span>Vence el <strong>{{ venc | date:'dd/MM/yyyy hh:mm a' }}</strong>.</span>
+            </div>
+
+            <div class="prestamo-avisos" *ngIf="avisosPlan.length > 0">
+              <span class="avisos-titulo">Avisos programados</span>
+              <div class="aviso-item" *ngFor="let a of avisosPlan">
+                <ion-icon name="notifications-outline"></ion-icon>
+                <span>{{ a.texto }} · {{ a.cuando | date:'dd/MM hh:mm a' }}</span>
+              </div>
+            </div>
+
+            <div class="prestamo-remitente" *ngIf="vencimiento">
+              Los avisos saldrán de ELECTRAMETAL — WhatsApp {{ EMPRESA_WHATSAPP }} · {{ EMPRESA_CORREO }}
+            </div>
+          </ng-container>
+
+          <!-- Garantía: monto que dejan a cuenta -->
+          <button type="button" class="garantia-toggle" [class.activo]="conGarantia" (click)="alternarGarantia()">
+            <ion-icon name="cash-outline"></ion-icon>
+            {{ conGarantia ? 'Con garantía (monto a cuenta)' : 'Agregar garantía (monto a cuenta)' }}
+          </button>
+
+          <div class="garantia-campos" *ngIf="conGarantia">
+            <div class="garantia-fila">
+              <ion-item fill="outline" class="custom-select garantia-monto">
+                <ion-label position="stacked">Monto total</ion-label>
+                <ion-input type="number" inputmode="decimal" min="0" step="0.01" placeholder="Ej. 500"
+                  [ngModel]="montoTotal" (ionInput)="onMontoTotalInput($event)"></ion-input>
+              </ion-item>
+              <ion-item fill="outline" class="custom-select garantia-moneda">
+                <ion-label position="stacked">Moneda</ion-label>
+                <ion-select [(ngModel)]="garantiaMoneda" interface="popover">
+                  <ion-select-option value="PEN">S/ Soles</ion-select-option>
+                  <ion-select-option value="USD">US$ Dólares</ion-select-option>
+                </ion-select>
+              </ion-item>
+            </div>
+            <ion-item fill="outline" class="custom-select">
+              <ion-label position="stacked">Monto dejado a cuenta</ion-label>
+              <ion-input type="number" inputmode="decimal" min="0" step="0.01" placeholder="Ej. 150"
+                [ngModel]="garantiaMonto" (ionInput)="onGarantiaMontoInput($event)"></ion-input>
+            </ion-item>
+
+            <!-- Resumen: total, a cuenta y lo que resta -->
+            <div *ngIf="garantiaRestante !== null"
+              style="background: #ffffff; border: 1.5px solid #fecdd3; border-radius: 12px; padding: 10px 12px;">
+              <div style="display: flex; justify-content: space-between; font-size: 0.82rem; color: #475569; padding: 2px 0;">
+                <span>Monto total</span><strong>{{ formatoMonto(montoTotal) }}</strong>
+              </div>
+              <div style="display: flex; justify-content: space-between; font-size: 0.82rem; color: #475569; padding: 2px 0;">
+                <span>Dejó a cuenta</span><strong>{{ formatoMonto(garantiaMonto) }}</strong>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; padding-top: 6px; border-top: 1px dashed #fecdd3; font-size: 0.95rem;"
+                [style.color]="garantiaRestante < 0 ? '#b91c1c' : '#be123c'">
+                <span style="font-weight: 700;">Restante por pagar</span>
+                <strong style="font-size: 1.05rem;">{{ formatoMonto(garantiaRestante) }}</strong>
+              </div>
+              <div *ngIf="garantiaRestante < 0" style="font-size: 0.74rem; color: #b91c1c; margin-top: 4px;">
+                El monto a cuenta no puede ser mayor que el total.
+              </div>
+              <div *ngIf="garantiaRestante >= 0" style="font-size: 0.72rem; color: #64748b; margin-top: 6px; line-height: 1.3;">
+                El aviso al cliente incluirá el monto total, lo que dejó y lo que resta.
+              </div>
+            </div>
+            <ion-item fill="outline" class="custom-select">
+              <ion-label position="stacked">Detalle (opcional)</ion-label>
+              <ion-input type="text" placeholder="Ej. efectivo, N.° de recibo o transferencia" [(ngModel)]="garantiaNota"></ion-input>
+            </ion-item>
+            <div class="garantia-aviso">La garantía queda <strong>retenida</strong> hasta que el cilindro regrese.</div>
           </div>
         </div>
       </div>
@@ -115,7 +197,7 @@
           <ion-header class="ion-no-border">
             <ion-toolbar style="--background: #e11d48; --color: #ffffff; padding: 0 4px;">
               <ion-title style="font-weight: 800; font-size: 1.05rem;">
-                Buscar Cliente / Destinatario
+                {{ tipoDestino === 'CLIENTE' ? 'Buscar Cliente' : 'Buscar Proveedor' }}
               </ion-title>
               <ion-buttons slot="end">
                 <ion-button (click)="cerrarModalBuscador()" style="--color: #ffffff; font-weight: 700;">
@@ -125,7 +207,7 @@
             </ion-toolbar>
 
             <ion-toolbar style="--background: #e11d48; padding: 0 8px 8px 8px;">
-              <ion-searchbar placeholder="Buscar por Nombre, DNI o RUC..." (ionInput)="filtrarEntidades($event)"
+              <ion-searchbar [placeholder]="tipoDestino === 'CLIENTE' ? 'Buscar por Nombre, DNI o RUC...' : 'Buscar por Razón social o RUC...'" (ionInput)="filtrarEntidades($event)"
                 [debounce]="250"
                 style="--background: #ffffff; --border-radius: 10px; --box-shadow: 0 2px 8px rgba(0,0,0,0.08); --placeholder-color: #94a3b8; --icon-color: #e11d48; padding: 0;">
               </ion-searchbar>
@@ -211,6 +293,19 @@
         </span>
       </div>
 
+      <!-- DUEÑO DEL CILINDRO -->
+      <div style="background: #fff7f8; border: 1.5px solid #fecdd3; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px;">
+        <div style="font-size: 0.68rem; font-weight: 800; color: #e11d48; text-transform: uppercase; letter-spacing: 0.5px;">
+          Dueño del cilindro
+        </div>
+        <div style="font-size: 0.95rem; font-weight: 800; color: #0f172a; line-height: 1.2; margin-top: 2px;">
+          {{ duenoCilindroNombre }}
+        </div>
+        <div *ngIf="duenoCilindroDocumento" style="font-size: 0.75rem; color: #64748b; margin-top: 2px;">
+          {{ duenoCilindroDocumento }}
+        </div>
+      </div>
+
       <div class="info-grid">
         <p><strong>Marca:</strong> <span>{{ cilindroEncontrado.marca || 'N/A' }}</span></p>
         <p><strong>Capacidad:</strong> <span>{{ cilindroEncontrado.litros || cilindroEncontrado.contenido || 'N/A' }} {{
@@ -262,7 +357,7 @@
         </div>
         <div class="dest-tag">
           <ion-icon name="location-sharp"></ion-icon>
-          <span><strong>Dirección:</strong> {{ obtenerDireccionEntidadSeleccionada() || (entidadSeleccionadaId ? 'Sin dirección registrada' : 'Seleccione un destino arriba') }}</span>
+          <span><strong>Dirección:</strong> {{ obtenerDireccionEntidadSeleccionada() || (destinoSeleccionadoId ? 'Sin dirección registrada' : 'Seleccione un destino arriba') }}</span>
         </div>
         <div class="dest-tag">
           <ion-icon name="business-outline"></ion-icon>
@@ -304,7 +399,7 @@
         <div class="tags-row">
           <span class="tag" [ngClass]="obtenerClaseBadgeGas(item.tipoGas)">
             {{ item.tipoGas }}
-          </span> <span class="tag tag-estado">{{ item.estado }}</span>
+          </span> <span class="tag tag-estado" [attr.data-estado]="item.estado">{{ item.estado }}</span>
         </div>
 
         <div class="route-box">

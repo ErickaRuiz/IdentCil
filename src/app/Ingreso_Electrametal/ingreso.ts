@@ -254,8 +254,11 @@ export class IngresoPage implements OnInit {
 
     if (this.propiedad === 'ELECTRAMETAL') return;
 
+    // Cada "Propiedad" tiene su propia tabla: Proveedor -> proveedores (RUC), Cliente -> clientes (RUC y DNI).
+    const tabla = this.propiedad === 'Proveedor' ? 'proveedores' : 'clientes';
+
     const { data, error } = await this.supabaseService.supabase
-      .from('clientes')
+      .from(tabla)
       .select('*');
 
     if (error) {
@@ -264,25 +267,8 @@ export class IngresoPage implements OnInit {
     }
 
     if (data) {
-      if (this.propiedad === 'Proveedor') {
-        // Solo Empresas / RUC (11 dígitos)
-        this.listaEntidades = data.filter(e =>
-          e.tipo_documento === 'Empresa (RUC)' ||
-          e.tipo_documento === 'RUC' ||
-          e.ruc ||
-          (e.num_documento && String(e.num_documento).length === 11) ||
-          (e.numero_documento && String(e.numero_documento).length === 11)
-        );
-      } else if (this.propiedad === 'Cliente') {
-        // SOLO DNI (8 dígitos o registros etiquetados como DNI)
-        this.listaEntidades = data.filter(e => {
-          const doc = String(e.dni || e.num_documento || e.numero_documento || '').trim();
-          const esTipoDni = e.tipo_documento === 'Persona Natural (DNI)' || e.tipo_documento === 'DNI';
-
-          // Excluye explícitamente los RUC (longitud 11)
-          return (esTipoDni || doc.length === 8) && doc.length !== 11 && !e.ruc;
-        });
-      }
+      // Cada lista viene completa de su tabla: proveedores (solo RUC) o clientes (RUC y DNI)
+      this.listaEntidades = data;
 
       this.entidadesFiltradas = [...this.listaEntidades];
       this.cdRef.detectChanges();
@@ -543,7 +529,7 @@ export class IngresoPage implements OnInit {
 
     // 3. Validar selección de Cliente/Empresa si no es ELECTRAMETAL
     if (this.propiedad !== 'ELECTRAMETAL' && !this.entidadSeleccionadaId) {
-      const tipo = this.propiedad === 'Proveedor' ? 'una Empresa (RUC)' : 'un Cliente (DNI)';
+      const tipo = this.propiedad === 'Proveedor' ? 'un Proveedor (RUC)' : 'un Cliente (RUC o DNI)';
       await this.mostrarAlerta('Atención', `Por favor seleccione ${tipo}.`);
       return;
     }

@@ -78,6 +78,15 @@ export class HistorialSalidasPage {
   modalDetalleAbierto: boolean = false;
   itemSeleccionado: any = null;
 
+  // Solo estos dos correos pueden eliminar un registro de salida; el resto
+  // ni siquiera ve el botón de eliminar en las tarjetas.
+  // TODO: reemplaza este segundo correo por el real del segundo usuario autorizado.
+  private readonly CORREOS_AUTORIZADOS_ELIMINAR = [
+    'ruizericka78@gmail.com',
+    'davidruizpolo.drp@gmail.com'
+  ];
+  puedeEliminar: boolean = false;
+
   constructor(
     private supabaseService: SupabaseService,
     private navCtrl: NavController,
@@ -91,6 +100,22 @@ export class HistorialSalidasPage {
 
   ionViewWillEnter() {
     this.cargarHistorial();
+    this.verificarPermisoEliminar();
+  }
+
+  /** Solo CORREOS_AUTORIZADOS_ELIMINAR pueden ver/usar el botón de eliminar. */
+  async verificarPermisoEliminar() {
+    try {
+      const user = await this.supabaseService.getUser();
+      const correo = (user?.email || '').trim().toLowerCase();
+      this.puedeEliminar = this.CORREOS_AUTORIZADOS_ELIMINAR
+        .map(c => c.toLowerCase())
+        .includes(correo);
+    } catch (err) {
+      console.error('Error al verificar permisos de eliminación:', err);
+      this.puedeEliminar = false;
+    }
+    this.cdRef.detectChanges();
   }
 
   async cargarAlmacenes() {
@@ -193,7 +218,22 @@ export class HistorialSalidasPage {
         this.cargarMovimientosRecojo()
       ]);
 
-      const { data, error } = await this.supabaseService.supabase
+      // Columnas del préstamo y de la garantía. Si la base aún no las tiene,
+      // se reintenta sin ellas para que el historial siga funcionando.
+      const columnasPrestamoGarantia = `
+          unidad_prestamo,
+          cantidad_prestamo,
+          vencimiento_at,
+          fecha_vencimiento,
+          avisos_prestamo,
+          garantia_total,
+          garantia_monto,
+          garantia_restante,
+          garantia_moneda,
+          garantia_nota,
+          garantia_estado,`;
+
+      const consultarSalidas = (extra: string) => this.supabaseService.supabase
         .from('salida_cilindros')
         .select(`
           id,
@@ -204,6 +244,7 @@ export class HistorialSalidasPage {
           observacion,
           cilindros_egresados,
           cliente_id,
+          usuario_id,${extra}
           clientes:cliente_id (
             id,
             nombre_razon_social,
@@ -214,6 +255,12 @@ export class HistorialSalidasPage {
         `)
         .order('created_at', { ascending: false })
         .limit(20);
+
+      let { data, error } = await consultarSalidas(columnasPrestamoGarantia);
+      if (error) {
+        console.warn('No se pudieron leer las columnas de préstamo/garantía, se reintenta sin ellas:', error.message);
+        ({ data, error } = await consultarSalidas(''));
+      }
 
       if (error) {
         console.error('Error al obtener salidas:', error);
@@ -237,15 +284,117 @@ export class HistorialSalidasPage {
   }
 
   // Quién se llevó el cilindro
+  // ===================== PRÉSTAMO =====================
+
+  // Momento exacto en que vence el préstamo (null si la salida no tiene préstamo)
+  vencimientoDe(item: any): Date | null {
+    const crudo = item?.vencimiento_at || item?.fecha_vencimiento;
+    if (!crudo) return null;
+    const d = new Date(crudo);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  // Ej.: "7 días", "6 horas"
+  textoPrestamo(item: any): string {
+    const n = Number(item?.cantidad_prestamo);
+    if (!n) return 'con plazo';
+    if (item?.unidad_prestamo === 'HORAS') return `${n} ${n === 1 ? 'hora' : 'horas'}`;
+    return `${n} ${n === 1 ? 'día' : 'días'}`;
+  }
+
+  prestamoVencido(item: any): boolean {
+    const v = this.vencimientoDe(item);
+    return !!v && v.getTime() < Date.now();
+  }
+
+  // Ej.: "Faltan 3 días", "Vencido hace 5 horas"
+  tiempoRestante(item: any): string {
+    const v = this.vencimientoDe(item);
+    if (!v) return '';
+
+    const diff = v.getTime() - Date.now();
+    const abs = Math.abs(diff);
+    const horas = Math.floor(abs / 3600000);
+
+    let cantidad: string;
+    if (horas >= 48) {
+      const dias = Math.floor(horas / 24);
+      cantidad = `${dias} días`;
+    } else if (horas >= 1) {
+      cantidad = `${horas} ${horas === 1 ? 'hora' : 'horas'}`;
+    } else {
+      const min = Math.max(1, Math.floor(abs / 60000));
+      cantidad = `${min} ${min === 1 ? 'minuto' : 'minutos'}`;
+    }
+
+    return diff < 0 ? `Vencido hace ${cantidad}` : `Faltan ${cantidad}`;
+  }
+
+  // Avisos programados con su estado (enviado o pendiente)
+  avisosDe(item: any): { tipo: string; cuando: Date | null; enviado: boolean }[] {
+    let lista: any = item?.avisos_prestamo;
+    if (typeof lista === 'string') {
+      try { lista = JSON.parse(lista); } catch { lista = []; }
+    }
+    if (!Array.isArray(lista)) return [];
+
+    return lista.map((a: any) => {
+      const d = a?.cuando ? new Date(a.cuando) : null;
+      return {
+        tipo: String(a?.tipo || 'Aviso'),
+        cuando: d && !isNaN(d.getTime()) ? d : null,
+        enviado: !!a?.enviado
+      };
+    });
+  }
+
+  // ===================== GARANTÍA =====================
+
+  tieneGarantia(item: any): boolean {
+    return item?.garantia_monto !== null && item?.garantia_monto !== undefined;
+  }
+
+  // Monto formateado con su moneda (S/ o US$). Devuelve '—' si no hay dato.
+  montoGarantia(item: any, campo: 'total' | 'cuenta' | 'restante'): string {
+    const simbolo = item?.garantia_moneda === 'USD' ? 'US$' : 'S/';
+    const cuenta = item?.garantia_monto !== null && item?.garantia_monto !== undefined ? Number(item.garantia_monto) : null;
+    const total = item?.garantia_total !== null && item?.garantia_total !== undefined ? Number(item.garantia_total) : null;
+
+    let valor: number | null = null;
+    if (campo === 'cuenta') valor = cuenta;
+    else if (campo === 'total') valor = total;
+    else if (item?.garantia_restante !== null && item?.garantia_restante !== undefined) valor = Number(item.garantia_restante);
+    else if (total !== null && cuenta !== null) valor = Math.round((total - cuenta) * 100) / 100;
+
+    return valor === null || !isFinite(valor) ? '—' : `${simbolo} ${valor.toFixed(2)}`;
+  }
+
+  estadoGarantiaTexto(item: any): string {
+    const e = String(item?.garantia_estado || 'RETENIDA').toUpperCase();
+    if (e === 'DEVUELTA') return 'Devuelta';
+    if (e === 'APLICADA') return 'Aplicada como pago';
+    return 'Retenida';
+  }
+
   obtenerNombreEntidad(item: any): string {
     if (item?.clientes?.nombre_razon_social) {
       return item.clientes.nombre_razon_social.toUpperCase();
     }
+    // Salida a un proveedor: su nombre queda guardado junto a los cilindros
+    const prov = this.datoProveedor(item, 'destino_nombre');
+    if (prov) return `${prov.toUpperCase()} (PROVEEDOR)`;
     return 'CLIENTE NO REGISTRADO';
   }
 
   obtenerDocumentoEntidad(item: any): string {
-    return item?.clientes?.num_documento || '';
+    return item?.clientes?.num_documento || this.datoProveedor(item, 'destino_documento') || '';
+  }
+
+  // Dato del proveedor guardado dentro de los cilindros de la salida
+  private datoProveedor(item: any, campo: string): string {
+    const lista: any[] = Array.isArray(item?.cilindros_egresados) ? item.cilindros_egresados : [];
+    const c = lista.find((x: any) => x?.destino_tipo === 'PROVEEDOR' && x?.[campo]);
+    return c ? String(c[campo]).trim() : '';
   }
 
   // Dirección del cliente/empresa según su registro de clientes. Si el cliente ya no
@@ -282,9 +431,48 @@ export class HistorialSalidasPage {
    * ubicación, el almacén de salida, la fecha y hora, y todos los cilindros
    * que se llevó con su gas y capacidad.
    */
-  descargarComprobante(item: any, event?: Event) {
+  /**
+   * Nombre del usuario que registró la salida. Si es la persona que tiene la
+   * sesión abierta, se toma de su cuenta; si no, se busca en la tabla de
+   * perfiles/usuarios por su id.
+   */
+  private async nombreUsuario(id: any): Promise<string> {
+    let email = '';
+    try {
+      const { data } = await this.supabaseService.supabase.auth.getUser();
+      const u: any = data?.user;
+      if (u && (!id || u.id === id)) {
+        const m: any = u.user_metadata || {};
+        const n = m['nombre'] || m['nombres'] || m['name'] || m['full_name'] || m['display_name'];
+        if (n) return String(n);
+        email = u.email || '';
+        id = u.id;
+      }
+    } catch { /* se sigue con la búsqueda por tabla */ }
+
+    if (id) {
+      for (const tabla of ['perfiles', 'usuarios', 'profiles']) {
+        try {
+          const { data, error } = await this.supabaseService.supabase.from(tabla).select('*').eq('id', id).maybeSingle();
+          if (!error && data) {
+            const n = (data as any).nombre_completo || (data as any).nombre || (data as any).nombres
+              || (data as any).full_name || (data as any).name || (data as any).email || (data as any).correo;
+            if (n) return String(n);
+          }
+        } catch { /* la tabla puede no existir */ }
+      }
+    }
+    return email || 'Usuario no identificado';
+  }
+
+  async descargarComprobante(item: any, event?: Event) {
     event?.stopPropagation();
     if (!item) return;
+
+    // Logo de la empresa (si no se puede cargar, el comprobante sale igual sin logo)
+    const logo = await this.cargarLogo();
+    const guardado = (Array.isArray(item.cilindros_egresados) ? item.cilindros_egresados : []).find((c: any) => c?.registrado_por)?.registrado_por;
+    const usuario = guardado ? String(guardado) : await this.nombreUsuario(item.usuario_id);
 
     const doc = new jsPDF({ unit: 'mm', format: 'a4' });
     const M = 14;
@@ -308,15 +496,33 @@ export class HistorialSalidasPage {
     // Cilindros que se entregaron en esta salida (todos los del registro)
     const cilindros: any[] = Array.isArray(item.cilindros_egresados) ? item.cilindros_egresados : [];
 
-    // --- Encabezado ---
+    // Estado con el que salieron los cilindros (se elige al registrar la salida)
+    const estadoTxt = this.formatearEstadoSalida(item.estado);
+
+    // --- Encabezado (logo a la izquierda y textos a su lado) ---
+    const yInicio = y;
+    let xTexto = M;
+    let altoLogo = 0;
+    if (logo) {
+      altoLogo = 16;
+      let anchoLogo = altoLogo * logo.w / logo.h;
+      if (anchoLogo > 45) {
+        anchoLogo = 45;
+        altoLogo = anchoLogo * logo.h / logo.w;
+      }
+      doc.addImage(logo.dataUrl, 'PNG', M, yInicio, anchoLogo, altoLogo);
+      xTexto = M + anchoLogo + 5;
+    }
+
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(15);
-    doc.text('ELECTRAMETAL NORPERÚ S.A.C.', M, y + 5);
+    doc.text('ELECTRAMETAL NORPERÚ S.A.C.', xTexto, y + 5);
     doc.setFontSize(10);
     doc.text(`N° ${numero}`, ANCHO - M, y + 5, { align: 'right' });
     y += 11;
     doc.setFontSize(13);
-    doc.text('COMPROBANTE DE ENTREGA DE CILINDROS', M, y);
+    doc.text('COMPROBANTE DE ENTREGA DE CILINDROS', xTexto, y);
+    y = Math.max(y, yInicio + altoLogo);
     y += 3;
     doc.setDrawColor(225, 29, 72);
     doc.setLineWidth(0.6);
@@ -335,16 +541,19 @@ export class HistorialSalidasPage {
       y += lineas.length * 5 + 1.5;
     };
 
+    const docProveedor = this.datoProveedor(item, 'destino_documento');
     const clienteDoc = item?.clientes
       ? `${item.clientes.tipo_documento || 'DOC'}: ${item.clientes.num_documento || '-'}`
-      : '-';
+      : (docProveedor ? `RUC: ${docProveedor}` : '-');
 
+    fila('Registrado por', usuario);
     fila('Fecha de salida', fechaTxt);
     fila('Hora de salida', horaTxt);
-    fila('Cliente / Empresa', this.obtenerNombreEntidad(item));
+    fila(item?.clientes || !this.datoProveedor(item, 'destino_nombre') ? 'Cliente / Empresa' : 'Proveedor', this.obtenerNombreEntidad(item));
     fila('Documento', clienteDoc);
     fila('Dirección / Ubicación', this.obtenerDireccionEntidad(item) || 'No registrada');
     fila('Salió del almacén', this.obtenerNombreAlmacen(item));
+    fila('Estado al despachar', estadoTxt);
     const destino = this.obtenerNombreAlmacenDestino(item);
     if (destino) fila('Transferido al almacén', destino);
     y += 4;
@@ -361,9 +570,10 @@ export class HistorialSalidasPage {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
       doc.text('N°', M + 2, y);
-      doc.text('Serie', M + 14, y);
-      doc.text('Tipo de gas', M + 70, y);
-      doc.text('Capacidad', M + 130, y);
+      doc.text('Serie', M + 12, y);
+      doc.text('Tipo de gas', M + 46, y);
+      doc.text('Capacidad', M + 90, y);
+      doc.text('Estado', M + 124, y);
       y += 6;
     };
     encabezadoTabla();
@@ -378,9 +588,10 @@ export class HistorialSalidasPage {
       }
       doc.setFontSize(9);
       doc.text(String(i + 1), M + 2, y);
-      doc.text(String(c?.numero_serie || '-'), M + 14, y);
-      doc.text(String(c?.tipo_gas || '-').toUpperCase(), M + 70, y);
-      doc.text(String(c?.capacidad || '-'), M + 130, y);
+      doc.text(String(c?.numero_serie || '-'), M + 12, y);
+      doc.text(String(c?.tipo_gas || '-').toUpperCase(), M + 46, y);
+      doc.text(String(c?.capacidad || '-'), M + 90, y);
+      doc.text(estadoTxt, M + 124, y);
       y += 6;
     });
     y += 2;
@@ -388,7 +599,7 @@ export class HistorialSalidasPage {
     // --- Resumen: unidades por tipo de gas y capacidad ---
     const resumen = new Map<string, number>();
     cilindros.forEach((c: any) => {
-      const clave = `${String(c?.tipo_gas || 'SIN GAS').toUpperCase()} · ${c?.capacidad || 'sin capacidad'}`;
+      const clave = `${String(c?.tipo_gas || 'SIN GAS').toUpperCase()} · ${c?.capacidad || 'sin capacidad'} · ${estadoTxt}`;
       resumen.set(clave, (resumen.get(clave) || 0) + 1);
     });
 
@@ -434,10 +645,43 @@ export class HistorialSalidasPage {
     y += 5;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
-    doc.text('ELECTRAMETAL NORPERÚ S.A.C.', M + 42, y, { align: 'center' });
+    doc.text(usuario, M + 42, y, { align: 'center' });
     doc.text('Nombre, DNI y firma', ANCHO - M - 42, y, { align: 'center' });
 
     doc.save(`comprobante_entrega_${numero}.pdf`);
+  }
+
+  // Carga el logo de la empresa como imagen para el PDF
+  private cargarLogo(): Promise<{ dataUrl: string; w: number; h: number } | null> {
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth;
+          canvas.height = img.naturalHeight;
+          canvas.getContext('2d')!.drawImage(img, 0, 0);
+          resolve({ dataUrl: canvas.toDataURL('image/png'), w: img.naturalWidth, h: img.naturalHeight });
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = 'assets/icon/logo_ele.png';
+    });
+  }
+
+  // Estado con el que salió el cilindro, en texto legible
+  private formatearEstadoSalida(valor: any): string {
+    const v = String(valor || '').trim().toUpperCase();
+    if (!v) return '-';
+    const nombres: { [k: string]: string } = {
+      'LLENO': 'LLENO',
+      'VACIO': 'VACÍO',
+      'P.H.': 'PRUEBA HIDROSTÁTICA (P.H.)',
+      'CAMBIO_VALVULA': 'CAMBIO DE VÁLVULA'
+    };
+    return nombres[v] || v.replace(/_/g, ' ');
   }
 
   verDetalle(item: any) {
@@ -458,13 +702,38 @@ export class HistorialSalidasPage {
     this.router.navigate(['/salida'], { queryParams: { editar: item.id } });
   }
 
-  // --- Eliminar ---
+  // --- Eliminar (dos pasos de confirmación) ---
   async confirmarEliminar(item: any, event: Event) {
     event.stopPropagation();
 
-    const alert = await this.alertController.create({
+    // Candado de seguridad: aunque el botón esté oculto para los demás
+    // usuarios, esto bloquea la acción igual si se llegara a invocar.
+    if (!this.puedeEliminar) {
+      await this.mostrarAlerta('Sin permiso', 'Solo un usuario autorizado puede eliminar registros de salida.');
+      return;
+    }
+
+    // Paso 1: primera pregunta
+    const primeraAlerta = await this.alertController.create({
       header: 'Eliminar registro',
-      message: '¿Seguro que deseas eliminar este registro de salida? Esta acción no se puede deshacer.',
+      message: '¿Estás seguro de eliminar este registro de salida?',
+      buttons: [
+        { text: 'No', role: 'cancel' },
+        {
+          text: 'Sí',
+          handler: () => this.confirmarEliminarPasoFinal(item)
+        }
+      ]
+    });
+
+    await primeraAlerta.present();
+  }
+
+  // Paso 2: confirmación final, antes de borrar de verdad
+  private async confirmarEliminarPasoFinal(item: any) {
+    const segundaAlerta = await this.alertController.create({
+      header: 'Confirmar eliminación',
+      message: 'Esta acción no se puede deshacer. ¿Confirmas que deseas eliminar definitivamente este registro de salida?',
       buttons: [
         { text: 'Cancelar', role: 'cancel' },
         {
@@ -475,7 +744,7 @@ export class HistorialSalidasPage {
       ]
     });
 
-    await alert.present();
+    await segundaAlerta.present();
   }
 
   async eliminarSalida(item: any) {

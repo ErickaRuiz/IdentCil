@@ -45,7 +45,8 @@ import {
   timeOutline,
   exitOutline, locationSharp,
   businessOutline,
-  personOutline, calendarOutline, personAddOutline, arrowForwardOutline, storefrontOutline, saveOutline
+  personOutline, calendarOutline, personAddOutline, arrowForwardOutline, storefrontOutline, saveOutline,
+  notificationsOutline, cashOutline
 } from 'ionicons/icons';
 
 @Component({
@@ -107,6 +108,11 @@ export class SalidaPage implements OnInit {
   entidadSeleccionadaId: number | null = null;
   listaEntidades: any[] = [];
 
+  // Tipo de destino: Cliente o Proveedor (son dos listas distintas)
+  tipoDestino: 'CLIENTE' | 'PROVEEDOR' = 'CLIENTE';
+  proveedorSeleccionadoId: any = null;
+  listaProveedores: any[] = [];
+
   // Almacén al que se transfiere el cilindro (opcional, para movimientos entre almacenes)
   almacenDestinoId: number | null = null;
 
@@ -122,15 +128,34 @@ export class SalidaPage implements OnInit {
   fechaSalidaActual: Date = new Date();
 
   // ---------------- Préstamo del cilindro ----------------
-  // Días de préstamo que se le dan al destinatario (null = sin préstamo, no se envían recordatorios)
-  diasPrestamo: number | null = null;
-  readonly opcionesDiasPrestamo: number[] = [3, 5, 7, 10, 15, 30];
-  // Fecha base del préstamo: la de la salida original al editar, o la actual al crear
+  // Modo: sin préstamo, por horas o por días. Sin préstamo no se programan avisos.
+  modoPrestamo: 'NINGUNO' | 'HORAS' | 'DIAS' = 'NINGUNO';
+  cantidadPrestamo: number | null = null;
+  readonly opcionesDias: number[] = [1, 2, 3, 5, 7, 10, 15, 30];
+  readonly opcionesHoras: number[] = [2, 4, 6, 8, 12, 24];
+
+  // Resultado calculado (se actualiza en recalcularPrestamo, no en cada ciclo de pantalla)
+  vencimiento: Date | null = null;
+  avisosPlan: { cuando: Date; texto: string }[] = [];
+
+  // Fecha base del préstamo: la de la salida original al editar, o la hora en que se abrió el formulario
   private fechaBasePrestamo: Date | null = null;
+  private ahoraFormulario: Date = new Date();
+  // Al editar: si el vencimiento no cambia se conservan los avisos ya guardados (y cuáles se enviaron)
+  private avisosGuardados: any[] | null = null;
+  private vencimientoGuardadoISO: string | null = null;
+
+  // ---------------- Garantía (monto dejado a cuenta) ----------------
+  conGarantia = false;
+  garantiaMonto: number | null = null;
+  garantiaMoneda: 'PEN' | 'USD' = 'PEN';
+  garantiaNota: string = '';
+  montoTotal: number | null = null;   // monto de todo (lo que debe pagar el cliente)
+  private garantiaEstadoActual: string | null = null; // RETENIDA / DEVUELTA / APLICADA (al editar)
 
   // Datos de ELECTRAMETAL desde los que se enviarán los recordatorios
   readonly EMPRESA_NOMBRE = 'ELECTRAMETAL NORPERÚ S.A.C.';
-  readonly EMPRESA_WHATSAPP = '987654321';
+  readonly EMPRESA_WHATSAPP = '902468152';
   readonly EMPRESA_CORREO = 'ventas@electrametal.com';
 
   private searchTimeout: any;
@@ -140,6 +165,8 @@ export class SalidaPage implements OnInit {
   salidaEditandoId: any = null;
   // Series que ya pertenecían a esta salida antes de editarla (no cuentan como "ya salió")
   private seriesOriginalesEdicion: Set<string> = new Set();
+  // Nombre de quien registró originalmente la salida que se edita
+  private registradoPorOriginal: string = '';
   // Almacén de origen original de cada serie de la salida que se edita
   private origenOriginalPorSerie: Map<string, { almacenId: number | null; nombre: string }> = new Map();
 
@@ -153,14 +180,15 @@ export class SalidaPage implements OnInit {
     private route: ActivatedRoute,
     private identificacionFoto: IdentificacionFotoService
   ) {
-    addIcons({ arrowBackOutline, timeOutline, searchOutline, cameraOutline, chevronForwardOutline, exitOutline, businessOutline, personOutline, calendarOutline, saveOutline, personAddOutline, addCircleOutline, trashOutline, arrowForwardOutline, storefrontOutline, locationSharp, checkmarkDoneOutline, closeCircleOutline, flaskOutline, qrCodeOutline, checkmarkOutline });
+    addIcons({ arrowBackOutline, timeOutline, searchOutline, cameraOutline, chevronForwardOutline, exitOutline, businessOutline, personOutline, calendarOutline, saveOutline, personAddOutline, addCircleOutline, trashOutline, arrowForwardOutline, storefrontOutline, locationSharp, checkmarkDoneOutline, closeCircleOutline, flaskOutline, qrCodeOutline, checkmarkOutline, notificationsOutline, cashOutline });
   }
 
   async ngOnInit() {
     this.fechaSalidaActual = new Date();
     await Promise.all([
       this.cargarAlmacenes(),
-      this.cargarEntidades()
+      this.cargarEntidades(),
+      this.cargarProveedores()
     ]);
 
     // Si vienes del Historial con "Editar", se carga esa salida en este mismo formulario
@@ -194,13 +222,34 @@ export class SalidaPage implements OnInit {
       this.modoEdicion = true;
       this.salidaEditandoId = data.id;
 
-      this.entidadSeleccionadaId = data.cliente_id ?? null;
+      // Si la salida fue a un proveedor, su id quedó guardado junto a los cilindros
+      const cilindrosEdit: any[] = Array.isArray(data.cilindros_egresados) ? data.cilindros_egresados : [];
+      const dePro = cilindrosEdit.find((c: any) => c?.destino_tipo === 'PROVEEDOR');
+      if (!data.cliente_id && dePro) {
+        this.tipoDestino = 'PROVEEDOR';
+        this.proveedorSeleccionadoId = dePro.destino_proveedor_id ?? null;
+        this.entidadSeleccionadaId = null;
+      } else {
+        this.tipoDestino = 'CLIENTE';
+        this.entidadSeleccionadaId = data.cliente_id ?? null;
+        this.proveedorSeleccionadoId = null;
+      }
       this.estado = data.estado || 'LLENO';
       this.almacenDestinoId = data.almacen_destino_id ?? null;
       this.observacion = data.observacion || '';
       this.almacenId = data.almacen_id ?? null;
-      this.diasPrestamo = data.dias_prestamo ?? null;
       this.fechaBasePrestamo = data.created_at ? new Date(data.created_at) : null;
+      this.modoPrestamo = data.unidad_prestamo || (data.dias_prestamo ? 'DIAS' : 'NINGUNO');
+      this.cantidadPrestamo = data.cantidad_prestamo ?? data.dias_prestamo ?? null;
+      this.avisosGuardados = Array.isArray(data.avisos_prestamo) ? data.avisos_prestamo : null;
+      this.vencimientoGuardadoISO = data.vencimiento_at ? new Date(data.vencimiento_at).toISOString() : null;
+      this.conGarantia = data.garantia_monto !== null && data.garantia_monto !== undefined;
+      this.garantiaMonto = this.conGarantia ? Number(data.garantia_monto) : null;
+      this.garantiaMoneda = data.garantia_moneda === 'USD' ? 'USD' : 'PEN';
+      this.garantiaNota = data.garantia_nota || '';
+      this.montoTotal = data.garantia_total !== null && data.garantia_total !== undefined ? Number(data.garantia_total) : null;
+      this.garantiaEstadoActual = data.garantia_estado || null;
+      this.recalcularPrestamo();
 
       const nombreDestinoAlmacen = this.obtenerNombreAlmacenDestino();
       const nombreEntidad = this.obtenerNombreEntidadSeleccionada();
@@ -208,6 +257,7 @@ export class SalidaPage implements OnInit {
 
       const cilindros = Array.isArray(data.cilindros_egresados) ? data.cilindros_egresados : [];
       this.origenOriginalPorSerie = new Map();
+      this.registradoPorOriginal = String(cilindros.find((c: any) => c?.registrado_por)?.registrado_por || '');
 
       this.listaCilindros = cilindros
         .map((c: any) => {
@@ -246,7 +296,9 @@ export class SalidaPage implements OnInit {
       );
 
       this.cilindroEncontrado = null;
-      this.serieActual = '';
+      // Al editar, el número de serie registrado se ve en el buscador
+      // (si hay varios cilindros, se muestran todos separados por coma).
+      this.serieActual = this.listaCilindros.map((c: any) => c.numeroSerie).join(', ');
     } catch (err: any) {
       console.error('Error al cargar la salida para editar:', err);
       await this.mostrarAlerta('Error', err?.message || 'No se pudo cargar el registro para editar.');
@@ -321,9 +373,46 @@ export class SalidaPage implements OnInit {
     }
   }
 
+  async cargarProveedores() {
+    try {
+      const { data, error } = await this.supabaseService.supabase
+        .from('proveedores')
+        .select('*');
+
+      if (error) throw error;
+
+      this.listaProveedores = data || [];
+    } catch (err) {
+      console.error('Error al cargar proveedores:', err);
+    }
+  }
+
+  // Lista de la que se elige el destinatario según el tipo (cliente o proveedor)
+  private get listaActiva(): any[] {
+    return this.tipoDestino === 'CLIENTE' ? this.listaEntidades : this.listaProveedores;
+  }
+
+  // Id del destinatario elegido en la lista activa
+  get destinoSeleccionadoId(): any {
+    return this.tipoDestino === 'CLIENTE' ? this.entidadSeleccionadaId : this.proveedorSeleccionadoId;
+  }
+
+  // Registro completo del destinatario elegido (cliente o proveedor)
+  private entidadActual(): any {
+    const id = this.destinoSeleccionadoId;
+    return id ? this.listaActiva.find(e => e.id === id) || null : null;
+  }
+
+  elegirTipoDestino(tipo: 'CLIENTE' | 'PROVEEDOR') {
+    if (this.tipoDestino === tipo) return;
+    this.tipoDestino = tipo;
+    this.entidadesFiltradas = [...this.listaActiva];
+    this.cdRef.detectChanges();
+  }
+
   // --- Modal buscador de cliente/empresa destino ---
   abrirModalBuscador() {
-    this.entidadesFiltradas = [...this.listaEntidades];
+    this.entidadesFiltradas = [...this.listaActiva];
     this.modalAbierto = true;
   }
 
@@ -335,11 +424,11 @@ export class SalidaPage implements OnInit {
     const termino = (event?.target?.value || '').toLowerCase().trim();
 
     if (!termino) {
-      this.entidadesFiltradas = [...this.listaEntidades];
+      this.entidadesFiltradas = [...this.listaActiva];
       return;
     }
 
-    this.entidadesFiltradas = this.listaEntidades.filter(ent => {
+    this.entidadesFiltradas = this.listaActiva.filter(ent => {
       const nombre = String(ent.razon_social || ent.nombre_razon_social || ent.nombres || ent.nombre || '').toLowerCase();
       const doc = String(ent.ruc || ent.dni || ent.num_documento || ent.numero_documento || '').toLowerCase();
       return nombre.includes(termino) || doc.includes(termino);
@@ -352,7 +441,7 @@ export class SalidaPage implements OnInit {
     // no tiene sentido "entregárselo" de nuevo a sí misma.
     if (this.cilindroEncontrado) {
       const nombreCandidato = entidad.razon_social || entidad.nombre_razon_social || entidad.nombres || entidad.nombre || '';
-      if (this.esMismoPoseedorActual(entidad.id ?? null, nombreCandidato)) {
+      if (this.esMismoPoseedorActual(this.tipoDestino === 'CLIENTE' ? (entidad.id ?? null) : null, nombreCandidato)) {
         this.modalAbierto = false;
         const nombreEntidad = this.origenActualEntidadNombre || 'Esta persona/empresa';
         this.mostrarAlerta(
@@ -363,13 +452,13 @@ export class SalidaPage implements OnInit {
       }
     }
 
-    this.entidadSeleccionadaId = entidad.id;
+    if (this.tipoDestino === 'CLIENTE') this.entidadSeleccionadaId = entidad.id;
+    else this.proveedorSeleccionadoId = entidad.id;
     this.modalAbierto = false;
   }
 
   obtenerNombreEntidadSeleccionada(): string {
-    if (!this.entidadSeleccionadaId) return '';
-    const seleccionada = this.listaEntidades.find(e => e.id === this.entidadSeleccionadaId);
+    const seleccionada = this.entidadActual();
     if (!seleccionada) return '';
 
     const nombre = seleccionada.razon_social || seleccionada.nombre_razon_social || seleccionada.nombres || seleccionada.nombre || '';
@@ -432,8 +521,7 @@ export class SalidaPage implements OnInit {
    * registro de clientes. Devuelve '' si no hay destinatario o no tiene dirección.
    */
   obtenerDireccionEntidadSeleccionada(): string {
-    if (!this.entidadSeleccionadaId) return '';
-    const ent = this.listaEntidades.find(e => e.id === this.entidadSeleccionadaId);
+    const ent = this.entidadActual();
     return ent?.direccion ? String(ent.direccion).trim() : '';
   }
 
@@ -489,6 +577,19 @@ export class SalidaPage implements OnInit {
     }
   }
 
+  // Dueño del cilindro encontrado, tal como está registrado en el cilindro
+  get duenoCilindroNombre(): string {
+    const c = this.cilindroEncontrado?.clientes;
+    const cli = Array.isArray(c) ? c[0] : c;
+    return (cli?.nombre_razon_social || '').toUpperCase() || 'SIN DUEÑO ASIGNADO';
+  }
+
+  get duenoCilindroDocumento(): string {
+    const c = this.cilindroEncontrado?.clientes;
+    const cli = Array.isArray(c) ? c[0] : c;
+    return cli?.num_documento ? `${cli.tipo_documento || 'DOC'}: ${cli.num_documento}` : '';
+  }
+
   async buscarCilindroPorSerie() {
     if (!this.serieActual) return;
 
@@ -505,7 +606,7 @@ export class SalidaPage implements OnInit {
     // 2. El cilindro debe existir en el inventario
     const { data, error } = await this.supabaseService.supabase
       .from('cilindros')
-      .select('*')
+      .select('*, clientes ( nombre_razon_social, tipo_documento, num_documento )')
       .eq('numero_serie', serieLimpia)
       .maybeSingle();
 
@@ -614,12 +715,12 @@ export class SalidaPage implements OnInit {
     // por ejemplo, el cilindro está "en planta" bajo el nombre de tu propia
     // empresa), no se permite agregarlo: no tiene sentido entregárselo a
     // quien ya lo tiene.
-    if (this.entidadSeleccionadaId) {
-      const seleccionada = this.listaEntidades.find(e => e.id === this.entidadSeleccionadaId);
+    if (this.destinoSeleccionadoId) {
+      const seleccionada = this.entidadActual();
       const nombreCandidato = seleccionada
         ? (seleccionada.razon_social || seleccionada.nombre_razon_social || seleccionada.nombres || seleccionada.nombre || '')
         : '';
-      if (this.esMismoPoseedorActual(this.entidadSeleccionadaId, nombreCandidato)) {
+      if (this.esMismoPoseedorActual(this.tipoDestino === 'CLIENTE' ? this.entidadSeleccionadaId : null, nombreCandidato)) {
         const nombreEntidad = this.origenActualEntidadNombre || 'ese destinatario';
         this.mostrarAlerta(
           'Ya lo tiene',
@@ -728,7 +829,7 @@ export class SalidaPage implements OnInit {
    *  - lo que se escribió en Observación (el lugar al que irá).
    */
   private textoDestino(): string {
-    const ent = this.listaEntidades.find(e => e.id === this.entidadSeleccionadaId);
+    const ent = this.entidadActual();
     const cliente = ent
       ? (ent.razon_social || ent.nombre_razon_social || ent.nombres || ent.nombre || '').toUpperCase()
       : '';
@@ -751,22 +852,46 @@ export class SalidaPage implements OnInit {
       return;
     }
 
-    // Debe indicarse A DÓNDE va: un cliente/empresa, otro almacén, o el lugar
-    // escrito en Observación (cualquiera de los tres basta).
+    // Es obligatorio asignar un cliente o proveedor: sin él no se puede registrar la salida.
     const observacionLimpia = (this.observacion || '').trim();
-    if (!this.entidadSeleccionadaId && !this.almacenDestinoId && !observacionLimpia) {
+    if (!this.destinoSeleccionadoId) {
       await this.mostrarAlerta(
-        'Falta el destino',
-        'Indica a dónde va el cilindro: elige un cliente / empresa, elige un almacén destino, o escribe en Observación el lugar al que irá.'
+        'Falta asignar cliente / proveedor',
+        `No se puede registrar la salida sin asignar un ${this.tipoDestino === 'CLIENTE' ? 'cliente' : 'proveedor'}. Elige en "Destino" a quién se le entrega el cilindro.`
       );
       return;
     }
 
-    // Días de préstamo (opcional): si se indican deben ser un número entero válido
-    if (this.diasPrestamo !== null &&
-        (!Number.isInteger(this.diasPrestamo) || this.diasPrestamo < 1 || this.diasPrestamo > 365)) {
-      await this.mostrarAlerta('Días de préstamo', 'Indica un número de días entero entre 1 y 365, o déjalo vacío si no es un préstamo.');
-      return;
+    // Préstamo (opcional): si hay modo elegido, la cantidad debe ser un entero válido
+    if (this.modoPrestamo !== 'NINGUNO') {
+      const maximo = this.modoPrestamo === 'HORAS' ? 720 : 365;
+      const q = this.cantidadPrestamo;
+      if (q === null || !Number.isInteger(q) || q < 1 || q > maximo) {
+        await this.mostrarAlerta(
+          this.modoPrestamo === 'HORAS' ? 'Horas de préstamo' : 'Días de préstamo',
+          `Indica un número entero entre 1 y ${maximo}, o elige "Sin préstamo".`
+        );
+        return;
+      }
+    }
+
+    // Garantía (opcional): si se activa debe tener un monto válido
+    if (this.conGarantia) {
+      const m = this.garantiaMonto;
+      if (m === null || !isFinite(m) || m <= 0 || m > 1000000) {
+        await this.mostrarAlerta('Garantía', 'Indica el monto que dejan a cuenta (mayor a 0), o quita la garantía.');
+        return;
+      }
+
+      const t = this.montoTotal;
+      if (t === null || !isFinite(t) || t <= 0 || t > 1000000) {
+        await this.mostrarAlerta('Monto total', 'Indica el monto total (mayor a 0) para calcular lo restante.');
+        return;
+      }
+      if (m > t) {
+        await this.mostrarAlerta('Monto a cuenta', 'El monto dejado a cuenta no puede ser mayor que el monto total.');
+        return;
+      }
     }
 
     // Verificación final anti-duplicados: ninguno de los cilindros de la lista
@@ -815,11 +940,25 @@ export class SalidaPage implements OnInit {
     const destinoTexto = this.textoDestino();
     // Dirección del cliente/empresa según su registro de clientes (se guarda con cada cilindro)
     const direccionDestino = this.obtenerDireccionEntidadSeleccionada();
+    // Nombre y documento del destinatario (cliente o proveedor), guardados con los cilindros
+    const entDestino = this.entidadActual();
+    const nombreDestino = String(entDestino?.razon_social || entDestino?.nombre_razon_social || entDestino?.nombres || entDestino?.nombre || '').toUpperCase();
+    const documentoDestino = String(entDestino?.ruc || entDestino?.dni || entDestino?.num_documento || entDestino?.numero_documento || '');
 
     this.cargando = true;
     this.cdRef.detectChanges();
 
     try {
+      const userRes = await this.supabaseService.supabase.auth.getUser();
+      const usuarioId = userRes?.data?.user?.id || null;
+      // Nombre de quien hace la salida (el del Perfil), para mostrarlo en reportes y PDF
+      const metaUsuario: any = userRes?.data?.user?.user_metadata || {};
+      const nombreSesion: string = metaUsuario['nombre'] || metaUsuario['nombres'] || metaUsuario['name']
+        || metaUsuario['full_name'] || localStorage.getItem('nombreUsuario') || userRes?.data?.user?.email || '';
+
+      // Al editar se conserva quién hizo la salida originalmente
+      const nombreUsuario: string = this.modoEdicion ? this.registradoPorOriginal : nombreSesion;
+
       const cilindrosPayload = this.listaCilindros.map(item => ({
         numero_serie: item.numeroSerie || item.numero_serie || '',
         tipo_gas: item.tipoGas || item.tipo_gas || '',
@@ -828,22 +967,62 @@ export class SalidaPage implements OnInit {
         origen_nombre: item.origenNombre || '',
         destino: destinoTexto,
         destino_direccion: direccionDestino,
+        registrado_por: nombreUsuario,
+        destino_tipo: this.tipoDestino,
+        destino_nombre: nombreDestino,
+        destino_documento: documentoDestino,
+        ...(this.tipoDestino === 'PROVEEDOR' ? { destino_proveedor_id: this.proveedorSeleccionadoId } : {}),
         // Trazabilidad de la identificación, dentro del JSONB: sin migración.
         metodo_identificacion: item.metodoIdentificacion || 'manual',
         ...(item.ia ? { ia: item.ia } : {})
       }));
 
-      const userRes = await this.supabaseService.supabase.auth.getUser();
-      const usuarioId = userRes?.data?.user?.id || null;
+      // Al crear, el préstamo cuenta desde el momento exacto de guardar
+      if (!this.modoEdicion) {
+        this.ahoraFormulario = new Date();
+        this.recalcularPrestamo();
+      }
+      const venc = this.vencimiento;
+      const vencISO = venc ? venc.toISOString() : null;
+      const conservarAvisos = this.modoEdicion && !!this.avisosGuardados && this.vencimientoGuardadoISO === vencISO;
+      const avisosBase = venc
+        ? (conservarAvisos
+            ? this.avisosGuardados
+            : this.avisosPlan.map(a => ({ cuando: a.cuando.toISOString(), tipo: a.texto, enviado: false })))
+        : null;
+
+      // Cada aviso lleva el detalle de pago para que el mensaje al cliente diga
+      // el monto total, cuánto dejó a cuenta y cuánto resta.
+      const pago = this.conGarantia ? {
+        moneda: this.garantiaMoneda,
+        total: this.montoTotal,
+        a_cuenta: this.garantiaMonto,
+        restante: this.garantiaRestante,
+        texto: this.textoPago
+      } : null;
+      const avisosPayload = avisosBase ? avisosBase.map((a: any) => ({ ...a, pago })) : null;
 
       const datosSalida = {
-        cliente_id: this.entidadSeleccionadaId || null,
+        // Un proveedor no es un cliente: en ese caso cliente_id queda vacío
+        cliente_id: this.tipoDestino === 'CLIENTE' ? (this.entidadSeleccionadaId || null) : null,
         estado: this.estado,
         almacen_id: almacenOrigenPrincipal,
         almacen_destino_id: this.almacenDestinoId,
         observacion: observacionLimpia || null,
-        dias_prestamo: this.diasPrestamo,
-        fecha_vencimiento: this.fechaVencimientoISO,
+        // Préstamo: dias_prestamo y fecha_vencimiento se mantienen para los avisos que ya existen
+        unidad_prestamo: venc ? this.modoPrestamo : null,
+        cantidad_prestamo: venc ? this.cantidadPrestamo : null,
+        dias_prestamo: venc && this.modoPrestamo === 'DIAS' ? this.cantidadPrestamo : null,
+        fecha_vencimiento: venc ? this.aFechaISO(venc) : null,
+        vencimiento_at: vencISO,
+        avisos_prestamo: avisosPayload,
+        // Garantía: monto dejado a cuenta
+        garantia_total: this.conGarantia ? this.montoTotal : null,
+        garantia_monto: this.conGarantia ? this.garantiaMonto : null,
+        garantia_restante: this.conGarantia ? this.garantiaRestante : null,
+        garantia_moneda: this.conGarantia ? this.garantiaMoneda : null,
+        garantia_nota: this.conGarantia ? ((this.garantiaNota || '').trim() || null) : null,
+        garantia_estado: this.conGarantia ? (this.garantiaEstadoActual || 'RETENIDA') : null,
         cilindros_egresados: cilindrosPayload,
         usuario_id: usuarioId
       };
@@ -883,7 +1062,7 @@ export class SalidaPage implements OnInit {
     } catch (err: any) {
       console.error('Error al guardar en Supabase:', err);
       let mensajeError = err.message || err.error_description || 'Ocurrió un error inesperado al guardar.';
-      if (!this.entidadSeleccionadaId && /cliente_id/i.test(String(mensajeError)) && /null/i.test(String(mensajeError))) {
+      if ((this.tipoDestino === 'PROVEEDOR' || !this.entidadSeleccionadaId) && /cliente_id/i.test(String(mensajeError)) && /null/i.test(String(mensajeError))) {
         mensajeError += '\n\nLa tabla salida_cilindros exige cliente. Para permitir salidas sin cliente ejecuta en Supabase: ALTER TABLE salida_cilindros ALTER COLUMN cliente_id DROP NOT NULL;';
       }
       await this.mostrarAlerta('Error de Guardado', `No se pudo registrar en la base de datos:\n${mensajeError}`);
@@ -895,32 +1074,131 @@ export class SalidaPage implements OnInit {
 
   // ===================== PRÉSTAMO =====================
 
-  // Lee el valor escrito en el campo de días (vacío = sin préstamo)
-  onDiasPrestamoInput(event: any) {
+  elegirModoPrestamo(modo: 'NINGUNO' | 'HORAS' | 'DIAS') {
+    if (this.modoPrestamo === modo) return;
+    this.modoPrestamo = modo;
+    this.cantidadPrestamo = null; // las horas y los días no se mezclan
+    this.recalcularPrestamo();
+  }
+
+  // Lee el valor escrito en el campo de cantidad (vacío = sin cantidad)
+  onCantidadPrestamoInput(event: any) {
     const texto = String(event?.detail?.value ?? '').trim();
-    this.diasPrestamo = texto === '' ? null : Number(texto);
+    this.cantidadPrestamo = texto === '' ? null : Number(texto);
+    this.recalcularPrestamo();
   }
 
-  seleccionarDiasPrestamo(dias: number) {
-    this.diasPrestamo = this.diasPrestamo === dias ? null : dias;
+  elegirCantidadPrestamo(n: number) {
+    this.cantidadPrestamo = this.cantidadPrestamo === n ? null : n;
+    this.recalcularPrestamo();
   }
 
-  // Fecha de vencimiento del préstamo = fecha de salida + días de préstamo
-  get fechaVencimiento(): Date | null {
-    if (this.diasPrestamo === null || !Number.isInteger(this.diasPrestamo) || this.diasPrestamo < 1) return null;
-    const base = this.fechaBasePrestamo ? new Date(this.fechaBasePrestamo) : new Date();
-    const venc = new Date(base.getFullYear(), base.getMonth(), base.getDate());
-    venc.setDate(venc.getDate() + this.diasPrestamo);
-    return venc;
+  get opcionesCantidad(): number[] {
+    return this.modoPrestamo === 'HORAS' ? this.opcionesHoras : this.opcionesDias;
+  }
+
+  textoUnidad(n: number): string {
+    if (this.modoPrestamo === 'HORAS') return n === 1 ? 'hora' : 'horas';
+    return n === 1 ? 'día' : 'días';
+  }
+
+  // Calcula el vencimiento y los avisos. Se llama solo cuando algo cambia.
+  recalcularPrestamo() {
+    this.vencimiento = null;
+    this.avisosPlan = [];
+
+    const q = this.cantidadPrestamo;
+    if (this.modoPrestamo === 'NINGUNO' || q === null || !Number.isInteger(q) || q < 1) return;
+    if (q > (this.modoPrestamo === 'HORAS' ? 720 : 365)) return;
+
+    const base = this.fechaBasePrestamo ? new Date(this.fechaBasePrestamo) : new Date(this.ahoraFormulario);
+
+    let venc: Date;
+    if (this.modoPrestamo === 'HORAS') {
+      // Por horas: vence exactamente a las X horas de la salida
+      venc = new Date(base.getTime() + q * 3600000);
+    } else {
+      // Por días: vence a la misma hora de la salida, N días después (1 día = 24 horas exactas)
+      venc = new Date(base.getFullYear(), base.getMonth(), base.getDate() + q, base.getHours(), base.getMinutes(), 0);
+    }
+
+    this.vencimiento = venc;
+    this.avisosPlan = this.calcularAvisos(venc, q);
+  }
+
+  /**
+   * Reglas de aviso (solo se programan los que aún están por venir):
+   *  - Por días, 5 o más: 2 días antes, 1 día antes y 1 hora antes de que se cumpla el plazo.
+   *  - Por días, de 2 a 4: 1 día antes y 1 hora antes de que se cumpla el plazo.
+   *  - Por 1 día: 1 hora antes de que se cumplan las 24 horas.
+   *  - Por horas (3 o más): 1 hora antes y al vencer. Por menos de 3 horas: 30 minutos antes y al vencer.
+   * Los avisos de "días antes" salen a las 9:00 a. m.
+   */
+  private calcularAvisos(venc: Date, q: number): { cuando: Date; texto: string }[] {
+    const lista: { cuando: Date; texto: string }[] = [];
+    const nueveAM = (diasAntes: number) =>
+      new Date(venc.getFullYear(), venc.getMonth(), venc.getDate() - diasAntes, 9, 0, 0);
+
+    if (this.modoPrestamo === 'HORAS') {
+      if (q >= 3) lista.push({ cuando: new Date(venc.getTime() - 3600000), texto: '1 hora antes' });
+      else lista.push({ cuando: new Date(venc.getTime() - 1800000), texto: '30 minutos antes' });
+      lista.push({ cuando: new Date(venc), texto: 'Al vencer' });
+    } else {
+      if (q >= 5) lista.push({ cuando: nueveAM(2), texto: '2 días antes' });
+      if (q >= 2) lista.push({ cuando: nueveAM(1), texto: '1 día antes' });
+      lista.push({ cuando: new Date(venc.getTime() - 3600000), texto: '1 hora antes de vencer' });
+    }
+
+    const ahora = Date.now();
+    return lista.filter(a => a.cuando.getTime() > ahora);
   }
 
   // Formato AAAA-MM-DD (columna de tipo date en Supabase), con fecha local
-  get fechaVencimientoISO(): string | null {
-    const v = this.fechaVencimiento;
-    if (!v) return null;
+  private aFechaISO(v: Date): string {
     const mm = String(v.getMonth() + 1).padStart(2, '0');
     const dd = String(v.getDate()).padStart(2, '0');
     return `${v.getFullYear()}-${mm}-${dd}`;
+  }
+
+  // ---------------- Garantía ----------------
+  alternarGarantia() {
+    this.conGarantia = !this.conGarantia;
+    if (!this.conGarantia) {
+      this.montoTotal = null;
+      this.garantiaMonto = null;
+      this.garantiaNota = '';
+    }
+  }
+
+  onMontoTotalInput(event: any) {
+    const texto = String(event?.detail?.value ?? '').trim();
+    this.montoTotal = texto === '' ? null : Number(texto);
+  }
+
+  // Lo que falta por pagar = monto total - monto dejado a cuenta
+  get garantiaRestante(): number | null {
+    if (this.montoTotal === null || this.garantiaMonto === null) return null;
+    return Math.round((this.montoTotal - this.garantiaMonto) * 100) / 100;
+  }
+
+  get simboloMoneda(): string {
+    return this.garantiaMoneda === 'USD' ? 'US$' : 'S/';
+  }
+
+  formatoMonto(n: number | null): string {
+    return n === null || !isFinite(n) ? '—' : `${this.simboloMoneda} ${n.toFixed(2)}`;
+  }
+
+  // Texto que se incluye en el aviso al cliente
+  get textoPago(): string {
+    return `Monto total: ${this.formatoMonto(this.montoTotal)}. ` +
+           `Dejó a cuenta: ${this.formatoMonto(this.garantiaMonto)}. ` +
+           `Resta: ${this.formatoMonto(this.garantiaRestante)}.`;
+  }
+
+  onGarantiaMontoInput(event: any) {
+    const texto = String(event?.detail?.value ?? '').trim();
+    this.garantiaMonto = texto === '' ? null : Number(texto);
   }
 
   limpiarFormulario() {
@@ -931,10 +1209,22 @@ export class SalidaPage implements OnInit {
     this.metodoIdentificacion = 'manual';
     this.trazaIAActual = null;
     this.entidadSeleccionadaId = null;
+    this.proveedorSeleccionadoId = null;
     this.almacenId = null;
     this.almacenDestinoId = null;
-    this.diasPrestamo = null;
+    this.modoPrestamo = 'NINGUNO';
+    this.cantidadPrestamo = null;
     this.fechaBasePrestamo = null;
+    this.ahoraFormulario = new Date();
+    this.avisosGuardados = null;
+    this.vencimientoGuardadoISO = null;
+    this.conGarantia = false;
+    this.montoTotal = null;
+    this.garantiaMonto = null;
+    this.garantiaMoneda = 'PEN';
+    this.garantiaNota = '';
+    this.garantiaEstadoActual = null;
+    this.recalcularPrestamo();
     this.origenActualNombre = '';
     this.origenActualEntidadNombre = '';
     this.origenActualEntidadId = null;

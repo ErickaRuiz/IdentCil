@@ -103,6 +103,7 @@
           <strong>{{ tituloMov(m) }}</strong>
           <span>{{ descripcionMov(m) }}</span>
           <small>{{ m.fecha | date:'dd/MM/yyyy · hh:mm a' }}</small>
+          <small *ngIf="m.usuario">Hecho por: {{ m.usuario }}</small>
         </div>
       </div>
     </div>

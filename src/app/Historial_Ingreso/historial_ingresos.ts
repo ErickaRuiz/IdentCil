@@ -29,8 +29,9 @@ import {
   trashOutline,
   searchOutline,
   addCircleOutline,
-  checkmarkDoneOutline, documentTextOutline } from 'ionicons/icons';
+  checkmarkDoneOutline, documentTextOutline, printOutline } from 'ionicons/icons';
 
+import JsBarcode from 'jsbarcode';
 import { SupabaseService } from '../services/supabase';
 import { normalizarSerie } from '../services/cilindro-estado';
 
@@ -84,6 +85,10 @@ export class HistorialIngresosPage {
   modalDetalleAbierto: boolean = false;
   itemSeleccionado: any = null;
 
+  // Código de barras de cada serie del detalle (serie -> imagen) y propietario tal como está registrado en el cilindro
+  codigoPorSerie: { [serie: string]: string } = {};
+  propietarioPorSerie: { [serie: string]: { nombre: string; documento: string } } = {};
+
   constructor(
     private supabaseService: SupabaseService,
     private navCtrl: NavController,
@@ -92,7 +97,7 @@ export class HistorialIngresosPage {
     private cdRef: ChangeDetectorRef,
     private router: Router
   ) {
-    addIcons({arrowBackOutline,documentTextOutline,searchOutline,createOutline,trashOutline,addCircleOutline,checkmarkDoneOutline,timeOutline});
+    addIcons({printOutline,arrowBackOutline,documentTextOutline,searchOutline,createOutline,trashOutline,addCircleOutline,checkmarkDoneOutline,timeOutline});
   }
 
   ionViewWillEnter() {
@@ -357,12 +362,241 @@ export class HistorialIngresosPage {
   // Abre el modal con el detalle completo del registro
   verDetalle(item: any) {
     this.itemSeleccionado = item;
+    this.codigoPorSerie = {};
+    this.propietarioPorSerie = {};
     this.modalDetalleAbierto = true;
+    this.prepararCodigos(item);
   }
 
   cerrarDetalle() {
     this.modalDetalleAbierto = false;
     this.itemSeleccionado = null;
+  }
+
+  // ===================== CÓDIGO DE BARRAS DE CADA CILINDRO =====================
+
+  /**
+   * Genera la etiqueta del cilindro como imagen: el propietario arriba y, debajo, el código de
+   * barras (CODE128) con el número de serie. El código codifica solo la serie. La misma imagen
+   * se usa en la vista previa y al imprimir.
+   */
+  private crearEtiqueta(serie: string, propietario: string): string {
+    const codigo = document.createElement('canvas');
+    JsBarcode(codigo, serie, {
+      format: 'CODE128',
+      width: 3,
+      height: 80,
+      displayValue: true,
+      fontSize: 20,
+      margin: 10,
+      background: '#ffffff',
+      lineColor: '#000000'
+    });
+
+    const nombre = (propietario || '').trim();
+    if (!nombre) return codigo.toDataURL('image/png');
+
+    const ancho = Math.max(codigo.width, 380);
+    const fuente = 'bold 24px Arial, sans-serif';
+    const altoLinea = 28;
+
+    const medidor = document.createElement('canvas').getContext('2d')!;
+    medidor.font = fuente;
+    const lineas = this.partirTexto(medidor, nombre, ancho - 20);
+
+    const altoNombre = lineas.length * altoLinea + 10;
+    const etiqueta = document.createElement('canvas');
+    etiqueta.width = ancho;
+    etiqueta.height = altoNombre + codigo.height;
+    const ctx = etiqueta.getContext('2d')!;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, ancho, etiqueta.height);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#000000';
+    ctx.font = fuente;
+    lineas.forEach((linea, i) => ctx.fillText(linea, ancho / 2, 8 + i * altoLinea));
+
+    ctx.drawImage(codigo, (ancho - codigo.width) / 2, altoNombre);
+    return etiqueta.toDataURL('image/png');
+  }
+
+  // Parte un texto en varias líneas para que quepa en el ancho indicado
+  private partirTexto(ctx: CanvasRenderingContext2D, texto: string, anchoMax: number): string[] {
+    const palabras = texto.split(/\s+/).filter(p => p.length > 0);
+    const lineas: string[] = [];
+    let actual = '';
+
+    for (const palabra of palabras) {
+      const prueba = actual ? `${actual} ${palabra}` : palabra;
+      if (ctx.measureText(prueba).width <= anchoMax || !actual) {
+        actual = prueba;
+      } else {
+        lineas.push(actual);
+        actual = palabra;
+      }
+    }
+    if (actual) lineas.push(actual);
+
+    return lineas.length ? lineas : [texto];
+  }
+
+  // ===================== IMPRIMIR =====================
+
+  imprimirCodigo(cil: any) {
+    const imagen = this.codigoDe(cil);
+    if (imagen) this.imprimirEtiquetas([imagen]);
+  }
+
+  imprimirTodos() {
+    const imagenes = this.cilindrosVisibles(this.itemSeleccionado)
+      .map(c => this.codigoDe(c))
+      .filter(img => !!img);
+    if (imagenes.length) this.imprimirEtiquetas(imagenes);
+  }
+
+  // Ancho de la etiqueta en milímetros. Cámbialo al ancho de tu impresora/etiqueta
+  // (por ejemplo 58, 50 o 40). El alto se calcula solo según la imagen.
+  private readonly ANCHO_ETIQUETA_MM = 70;
+
+  // Abre el diálogo de impresión con una etiqueta por página. La página mide
+  // exactamente lo mismo que la etiqueta (sin hoja completa ni márgenes).
+  private async imprimirEtiquetas(imagenes: string[]) {
+    // Se miden las imágenes para calcular el alto exacto de cada página
+    const medidas = await Promise.all(imagenes.map(src => new Promise<{ w: number; h: number }>(resolve => {
+      const img = new Image();
+      img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
+      img.onerror = () => resolve({ w: 420, h: 200 });
+      img.src = src;
+    })));
+
+    const ancho = this.ANCHO_ETIQUETA_MM;
+    const altos = medidas.map(m => +(ancho * m.h / m.w).toFixed(2));
+
+    const estilosPagina = altos.map((alto, i) =>
+      `@page p${i} { size: ${ancho}mm ${alto}mm; margin: 0; }
+       .e${i} { page: p${i}; width: ${ancho}mm; height: ${alto}mm; }`
+    ).join('\n');
+
+    const etiquetas = imagenes.map((src, i) => `<div class="etiqueta e${i}"><img src="${src}"></div>`).join('');
+
+    const iframe = document.createElement('iframe');
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+    document.body.appendChild(iframe);
+
+    const ventana = iframe.contentWindow;
+    const doc = ventana?.document;
+    if (!ventana || !doc) {
+      iframe.remove();
+      return;
+    }
+
+    doc.open();
+    doc.write(`<html><head><title>Códigos de barras</title><style>
+      @page { size: ${ancho}mm ${altos[0]}mm; margin: 0; }
+      html, body { margin: 0; padding: 0; }
+      .etiqueta { overflow: hidden; page-break-after: always; break-after: page; }
+      .etiqueta:last-child { page-break-after: auto; break-after: auto; }
+      img { display: block; width: 100%; height: 100%; }
+      ${estilosPagina}
+    </style></head><body>${etiquetas}</body></html>`);
+    doc.close();
+
+    const lanzar = () => {
+      ventana.onafterprint = () => iframe.remove();
+      ventana.focus();
+      ventana.print();
+      setTimeout(() => iframe.remove(), 60000);
+    };
+
+    // Se imprime cuando todas las imágenes ya cargaron
+    const imgs = Array.from(doc.images);
+    let pendientes = imgs.length;
+    if (pendientes === 0) {
+      lanzar();
+      return;
+    }
+    imgs.forEach(img => {
+      const listo = () => { if (--pendientes === 0) lanzar(); };
+      if (img.complete) listo();
+      else { img.onload = listo; img.onerror = listo; }
+    });
+  }
+
+  // Serie tal como viene en el registro de ingreso
+  serieDe(cil: any): string {
+    return String(cil?.numero_serie || cil?.numeroSerie || cil?.serie || '').trim();
+  }
+
+  codigoDe(cil: any): string {
+    return this.codigoPorSerie[this.serieDe(cil)] || '';
+  }
+
+  propietarioDe(cil: any): string {
+    return this.propietarioPorSerie[this.serieDe(cil)]?.nombre || 'PROPIETARIO NO REGISTRADO';
+  }
+
+  documentoDe(cil: any): string {
+    return this.propietarioPorSerie[this.serieDe(cil)]?.documento || '';
+  }
+
+  /**
+   * Genera el código de barras (CODE128) de cada serie del ingreso. Contiene SOLO el número
+   * de serie (así el escáner de la app lo lee directo en Ingreso, Salida y el buscador del Home).
+   * El propietario (razón social o nombre) se toma de como está registrado el cilindro
+   * y se escribe encima del código de barras, tanto en la vista previa como al imprimir.
+   */
+  private async prepararCodigos(item: any) {
+    const series = this.cilindrosVisibles(item).map(c => this.serieDe(c)).filter(s => !!s);
+    if (series.length === 0) return;
+
+    // 1) Propietario registrado en cada cilindro
+    const registrados = new Map<string, { serie: string; nombre: string; documento: string }>();
+    try {
+      const { data, error } = await this.supabaseService.supabase
+        .from('cilindros')
+        .select('numero_serie, clientes ( nombre_razon_social, tipo_documento, num_documento )')
+        .in('numero_serie', series);
+
+      if (error) {
+        console.error('Error al consultar propietarios de los cilindros:', error);
+      } else {
+        (data || []).forEach((fila: any) => {
+          const cli = Array.isArray(fila.clientes) ? fila.clientes[0] : fila.clientes;
+          registrados.set(normalizarSerie(fila.numero_serie), {
+            serie: String(fila.numero_serie).trim(),
+            nombre: (cli?.nombre_razon_social || '').toUpperCase(),
+            documento: cli?.num_documento ? `${cli.tipo_documento || 'DOC'}: ${cli.num_documento}` : ''
+          });
+        });
+      }
+    } catch (err) {
+      console.error('Error inesperado al consultar propietarios:', err);
+    }
+
+    // 2) Código de barras de cada serie
+    const codigos: { [serie: string]: string } = {};
+    const propietarios: { [serie: string]: { nombre: string; documento: string } } = {};
+
+    for (const serie of series) {
+      const reg = registrados.get(normalizarSerie(serie));
+      if (reg) propietarios[serie] = { nombre: reg.nombre, documento: reg.documento };
+
+      try {
+        codigos[serie] = this.crearEtiqueta(reg?.serie || serie, reg?.nombre || '');
+      } catch (err) {
+        console.error('No se pudo generar el código de barras de la serie', serie, err);
+      }
+    }
+
+    // Si ya se abrió otro detalle mientras tanto, no se pisa
+    if (this.itemSeleccionado !== item) return;
+
+    this.codigoPorSerie = codigos;
+    this.propietarioPorSerie = propietarios;
+    this.cdRef.detectChanges();
   }
 
   // --- Editar: abre el formulario completo de Ingreso con este registro cargado ---
@@ -374,23 +608,59 @@ export class HistorialIngresosPage {
   }
 
   // --- Eliminar ---
+  // Correos autorizados para eliminar registros de ingreso
+  private readonly EMAILS_ADMIN: string[] = [
+    'ruizericka78@gmail.com',
+    'davidruizpolo.drp@gmail.com'   // <-- cambia por el correo de la segunda persona
+  ].map(e => e.toLowerCase());
+
   async confirmarEliminar(item: any, event: Event) {
     event.stopPropagation();
 
+    // Solo los usuarios autorizados pueden eliminar
+    const { data } = await this.supabaseService.supabase.auth.getUser();
+    const emailActual = (data?.user?.email || '').toLowerCase();
+
+    if (!this.EMAILS_ADMIN.includes(emailActual)) {
+      await this.mostrarAlerta('Acceso denegado', 'No tienes permiso para eliminar registros de ingreso.');
+      return;
+    }
+
+    // Primer formulario: ¿estás seguro?
     const alert = await this.alertController.create({
       header: 'Eliminar registro',
-      message: '¿Seguro que deseas eliminar este registro de ingreso? Esta acción no se puede deshacer.',
+      message: '¿Estás seguro que quieres eliminar este registro de ingreso?',
+      buttons: [
+        { text: 'No', role: 'cancel' },
+        {
+          text: 'Sí',
+          role: 'destructive',
+          handler: () => {
+            this.segundaConfirmacion(item);
+          }
+        }
+      ]
+    });
+
+    await alert.present();
+  }
+
+  // Segundo formulario: confirmar definitivamente
+  private async segundaConfirmacion(item: any) {
+    const alertConfirmar = await this.alertController.create({
+      header: 'Confirmar',
+      message: 'Esta acción no se puede deshacer. ¿Confirmas que quieres eliminar este registro de ingreso?',
       buttons: [
         { text: 'Cancelar', role: 'cancel' },
         {
-          text: 'Eliminar',
+          text: 'Confirmar',
           role: 'destructive',
           handler: () => this.eliminarIngreso(item)
         }
       ]
     });
 
-    await alert.present();
+    await alertConfirmar.present();
   }
 
   async eliminarIngreso(item: any) {

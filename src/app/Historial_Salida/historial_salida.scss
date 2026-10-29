@@ -19,6 +19,12 @@
   padding: 3px 8px;
   border-radius: 6px;
   text-transform: uppercase;
+
+  /* Color según el estado con el que salió el cilindro */
+  &[data-estado="LLENO"]          { background: #dcfce7; color: #15803d; }
+  &[data-estado="VACIO"]          { background: #f1f5f9; color: #475569; }
+  &[data-estado="P.H."]           { background: #dbeafe; color: #1d4ed8; }
+  &[data-estado="CAMBIO_VALVULA"] { background: #ede9fe; color: #6d28d9; }
 }
 
 .entidad-title {

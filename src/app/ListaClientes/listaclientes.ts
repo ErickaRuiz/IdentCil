@@ -171,20 +171,60 @@ export class ListaClientesComponent implements OnInit {
       .map(texto => ({ texto, mailto: `mailto:${texto}` }));
   }
 
+  // Correos autorizados para eliminar clientes
+  private readonly EMAILS_ADMIN: string[] = [
+    'ruizericka78@gmail.com',
+    'davidruizpolo.drp@gmail.com'   // <-- cambia por el correo de la segunda persona
+  ].map(e => e.toLowerCase());
+
   async confirmarEliminar(id: number) {
+    // Solo los usuarios autorizados pueden eliminar
+    const { data } = await this.supabaseService.supabase.auth.getUser();
+    const emailActual = (data?.user?.email || '').toLowerCase();
+
+    if (!this.EMAILS_ADMIN.includes(emailActual)) {
+      const aviso = await this.alertController.create({
+        header: 'Acceso denegado',
+        message: 'No tienes permiso para eliminar clientes.',
+        buttons: ['Aceptar']
+      });
+      await aviso.present();
+      return;
+    }
+
+    // Primer formulario: ¿estás seguro?
     const alert = await this.alertController.create({
-      header: 'Confirmar Eliminación',
-      message: '¿Estás seguro de que deseas eliminar este cliente?',
+      header: 'Eliminar cliente',
+      message: '¿Estás seguro que quieres eliminar este cliente?',
+      buttons: [
+        { text: 'No', role: 'cancel' },
+        {
+          text: 'Sí',
+          role: 'destructive',
+          handler: () => {
+            this.segundaConfirmacion(id);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  // Segundo formulario: confirmar definitivamente
+  private async segundaConfirmacion(id: number) {
+    const alertConfirmar = await this.alertController.create({
+      header: 'Confirmar',
+      message: 'Esta acción no se puede deshacer. ¿Confirmas que quieres eliminar este cliente?',
       buttons: [
         { text: 'Cancelar', role: 'cancel' },
         {
-          text: 'Eliminar',
+          text: 'Confirmar',
           role: 'destructive',
           handler: () => this.eliminarCliente(id)
         }
       ]
     });
-    await alert.present();
+    await alertConfirmar.present();
   }
 
   async eliminarCliente(id: any) {

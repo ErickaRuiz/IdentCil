@@ -46,6 +46,7 @@ interface Mov {
   almacen: string;     // ingreso/recojo: dónde llegó · salida: de dónde salió (o a dónde, si es traslado)
   traslado: boolean;
   detalle: string;
+  usuario: string;     // quién hizo el movimiento ('' si no quedó registrado)
 }
 
 interface Situacion {
@@ -96,6 +97,10 @@ export class ReportesPage {
   almacenes: string[] = [];
   private mapAlm = new Map<string, string>();
   private mapCli = new Map<string, string>();
+  // Usuario que tiene la sesión abierta (el del Perfil): sale como "Impreso por" en los PDF
+  usuarioActual = '';
+  private usuarioActualId = '';
+  private mapUsu = new Map<string, string>();
   private movs: Mov[] = [];
   private movsPorSerie = new Map<string, Mov[]>();
   private situaciones = new Map<string, Situacion>();
@@ -209,6 +214,7 @@ export class ReportesPage {
       this.almacenes = almacenes.map(a => a.nombre).filter(n => !!n);
       this.mapCli = new Map(clientes.map(c => [String(c.id), c.nombre_razon_social || '']));
 
+      await this.cargarUsuarios();
       this.armarMovimientos(ingresos, salidas, recojos);
 
       // Si ya había un cilindro abierto o un reporte elegido, se refrescan
@@ -221,6 +227,56 @@ export class ReportesPage {
       this.cargando = false;
       this.cdRef.detectChanges();
     }
+  }
+
+  /**
+   * Usuario de la sesión (nombre del Perfil) y nombres de los demás usuarios,
+   * para mostrar quién hizo cada movimiento.
+   */
+  private async cargarUsuarios() {
+    let nombre = '';
+    let email = '';
+    let id = '';
+    try {
+      const { data } = await this.supabaseService.supabase.auth.getUser();
+      const u: any = data?.user;
+      if (u) {
+        id = u.id || '';
+        email = u.email || '';
+        const m: any = u.user_metadata || {};
+        nombre = m['nombre'] || m['nombres'] || m['name'] || m['full_name'] || m['display_name'] || '';
+      }
+    } catch { /* se sigue con lo que haya guardado en el Perfil */ }
+
+    if (!nombre) {
+      try { nombre = localStorage.getItem('nombreUsuario') || ''; } catch { /* sin almacenamiento */ }
+    }
+
+    this.usuarioActualId = id;
+    this.usuarioActual = nombre || email || 'Usuario no identificado';
+
+    this.mapUsu = new Map();
+    if (id) this.mapUsu.set(id, this.usuarioActual);
+
+    // Nombres de otros usuarios, si existe una tabla de perfiles legible
+    for (const tabla of ['perfiles', 'usuarios', 'profiles']) {
+      try {
+        const { data, error } = await this.supabaseService.supabase.from(tabla).select('*');
+        if (error || !data) continue;
+        data.forEach((r: any) => {
+          const n = r.nombre_completo || r.nombre || r.nombres || r.full_name || r.name || r.email || r.correo;
+          if (r.id != null && n && !this.mapUsu.has(String(r.id))) this.mapUsu.set(String(r.id), String(n));
+        });
+      } catch { /* la tabla puede no existir */ }
+    }
+  }
+
+  /** Quién hizo un registro: el nombre guardado con él, o el que corresponde a su usuario_id. */
+  private usuarioDe(r: any, it?: any): string {
+    const guardado = it?.registrado_por || r?.registrado_por || r?.usuario_nombre
+      || (typeof r?.usuario === 'string' ? r.usuario : '');
+    if (guardado) return String(guardado);
+    return r?.usuario_id != null ? this.mapUsu.get(String(r.usuario_id)) || '' : '';
   }
 
   private clave(serie: any): string {
@@ -260,7 +316,8 @@ export class ReportesPage {
           cliente: nomCli(r.cliente_id),
           almacen: nomAlm(r.almacen_id),
           traslado: false,
-          detalle: r.observacion || ''
+          detalle: r.observacion || '',
+          usuario: this.usuarioDe(r, it)
         });
       });
     });
@@ -281,7 +338,8 @@ export class ReportesPage {
           cliente,
           almacen: traslado ? destino : nomAlm(r.almacen_id),
           traslado,
-          detalle: r.observacion || ''
+          detalle: r.observacion || '',
+          usuario: this.usuarioDe(r, it)
         });
       });
     });
@@ -298,8 +356,18 @@ export class ReportesPage {
         cliente: r.cliente_id != null ? nomCli(r.cliente_id) : String(r.cliente ?? ''),
         almacen: nomAlm(r.almacen_destino_id),
         traslado: false,
-        detalle: [r.motivo, r.estado].filter((t: any) => !!t).join(' · ')
+        detalle: [r.motivo, r.estado].filter((t: any) => !!t).join(' · '),
+        usuario: this.usuarioDe(r)
       });
+    });
+
+    // La tabla de recojos no guarda usuario: se toma del reingreso que el recojo
+    // deja en Ingresos (misma serie, a los pocos minutos).
+    movs.filter(m => m.tipo === 'RECOJO' && !m.usuario).forEach(rec => {
+      const k = this.clave(rec.serie);
+      const par = movs.find(i => i.tipo === 'INGRESO' && !!i.usuario && this.clave(i.serie) === k
+        && Math.abs(i.fecha.getTime() - rec.fecha.getTime()) < 5 * 60000);
+      if (par) rec.usuario = par.usuario;
     });
 
     this.movs = movs.filter(m => !!m.serie).sort((a, b) => a.fecha.getTime() - b.fecha.getTime());
@@ -478,6 +546,7 @@ export class ReportesPage {
           serie: x.c.numero_serie,
           gas: x.c.tipo_gas || m.gas || '-',
           cliente: (m.cliente || 'Cliente sin nombre registrado').toUpperCase(),
+          usuario: m.usuario || '-',
           fecha: m.fecha,
           dias: Math.floor((ahora - m.fecha.getTime()) / 86400000)
         };
@@ -492,8 +561,8 @@ export class ReportesPage {
       id: 'calle',
       titulo: 'Cilindros en la calle por cliente',
       subtitulo: this.fTexto ? `Filtro: "${this.fTexto}"` : 'Cilindros que salieron y todavía no se recogen',
-      cols: [{ t: 'Serie', w: 32 }, { t: 'Tipo de gas', w: 34 }, { t: 'Cliente', w: 62 }, { t: 'Salió el', w: 36 }, { t: 'Días fuera', w: 18 }],
-      filas: items.map(i => [i.serie, i.gas, i.cliente, this.fmtCorta(i.fecha), `${i.dias}`]),
+      cols: [{ t: 'Serie', w: 28 }, { t: 'Tipo de gas', w: 30 }, { t: 'Cliente', w: 50 }, { t: 'Salió el', w: 24 }, { t: 'Días', w: 14 }, { t: 'Salida hecha por', w: 36 }],
+      filas: items.map(i => [i.serie, i.gas, i.cliente, this.fmtCorta(i.fecha), `${i.dias}`, i.usuario]),
       alertas: items.map(i => i.dias > 30),
       resumen: [
         `Total en la calle: ${items.length} cilindro(s) con ${clientes.size} cliente(s)`,
@@ -598,7 +667,7 @@ export class ReportesPage {
     const lista = this.movs
       .filter(m => (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta))
       .filter(m => !this.fTipo || m.tipo === this.fTipo)
-      .filter(m => this.coincide(this.fTexto, m.serie, m.cliente, m.almacen))
+      .filter(m => this.coincide(this.fTexto, m.serie, m.cliente, m.almacen, m.usuario))
       .sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
 
     const cuenta = (t: TipoMov) => lista.filter(m => m.tipo === t).length;
@@ -609,14 +678,15 @@ export class ReportesPage {
       titulo: 'Movimientos de cilindros',
       subtitulo: `Del ${this.fDesde ? this.fmtIso(this.fDesde) : 'inicio'} al ${this.fHasta ? this.fmtIso(this.fHasta) : 'hoy'}`
         + (this.fTipo ? ` · Solo ${etiqueta(this.fTipo as TipoMov).toLowerCase()}s` : ''),
-      cols: [{ t: 'Fecha y hora', w: 34 }, { t: 'Movimiento', w: 22 }, { t: 'Serie', w: 30 }, { t: 'Gas', w: 28 }, { t: 'Cliente', w: 40 }, { t: 'Almacén', w: 28 }],
+      cols: [{ t: 'Fecha y hora', w: 30 }, { t: 'Movimiento', w: 20 }, { t: 'Serie', w: 28 }, { t: 'Gas', w: 24 }, { t: 'Cliente', w: 34 }, { t: 'Almacén', w: 24 }, { t: 'Hecho por', w: 22 }],
       filas: lista.map(m => [
         this.fmtFechaHora(m.fecha),
         etiqueta(m.tipo),
         m.serie,
         String(gasDe(m)).toUpperCase(),
         (m.cliente || '-').toUpperCase(),
-        (m.almacen || '-').toUpperCase()
+        (m.almacen || '-').toUpperCase(),
+        m.usuario || '-'
       ]),
       alertas: lista.map(() => false),
       resumen: [
@@ -671,6 +741,7 @@ export class ReportesPage {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.text(`Emitido: ${this.fmtFechaHora(new Date())}`, 210 - M, y, { align: 'right' });
+    doc.text(`Impreso por: ${this.usuarioActual || 'Usuario no identificado'}`, 210 - M, y + 4.5, { align: 'right' });
     y += 7;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12.5);
@@ -832,8 +903,8 @@ export class ReportesPage {
       const cron = [...movs].sort((a, b) => a.fecha.getTime() - b.fecha.getTime());
       this.dibujarTabla(
         doc, y,
-        [{ t: 'Fecha y hora', w: 36 }, { t: 'Movimiento', w: 46 }, { t: 'Detalle', w: 100 }],
-        cron.map(m => [this.fmtFechaHora(m.fecha), this.tituloMov(m), this.descripcionMov(m)])
+        [{ t: 'Fecha y hora', w: 34 }, { t: 'Movimiento', w: 42 }, { t: 'Detalle', w: 74 }, { t: 'Hecho por', w: 32 }],
+        cron.map(m => [this.fmtFechaHora(m.fecha), this.tituloMov(m), this.descripcionMov(m), m.usuario || '-'])
       );
     }
 

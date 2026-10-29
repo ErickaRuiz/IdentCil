@@ -35,7 +35,7 @@
           <ion-label position="stacked">Propiedad</ion-label>
           <ion-select [(ngModel)]="propiedad" (ionChange)="onPropiedadChange()" interface="popover">
             <ion-select-option value="ELECTRAMETAL">ELECTRAMETAL</ion-select-option>
-            <ion-select-option value="Proveedor">Empresa</ion-select-option>
+            <ion-select-option value="Proveedor">Proveedor</ion-select-option>
             <ion-select-option value="Cliente">Cliente</ion-select-option>
           </ion-select>
         </ion-item>
@@ -61,7 +61,7 @@
           <div style="flex: 1; overflow: hidden;">
             <div
               style="font-size: 0.72rem; font-weight: 700; color: #00A859; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 3px;">
-              {{ propiedad === 'Proveedor' ? 'Empresa (RUC)' : 'Cliente (DNI)' }}
+              {{ propiedad === 'Proveedor' ? 'Proveedor (RUC)' : 'Cliente (RUC / DNI)' }}
             </div>
 
             <div style="
@@ -98,7 +98,7 @@
           <ion-header class="ion-no-border">
             <ion-toolbar style="--background: #00A859; --color: #ffffff; padding: 0 4px;">
               <ion-title style="font-weight: 800; font-size: 1.05rem;">
-                Buscar {{ propiedad === 'Proveedor' ? 'Empresa' : 'Cliente' }}
+                Buscar {{ propiedad === 'Proveedor' ? 'Proveedor' : 'Cliente' }}
               </ion-title>
               <ion-buttons slot="end">
                 <ion-button (click)="cerrarModalBuscador()" style="--color: #ffffff; font-weight: 700;">

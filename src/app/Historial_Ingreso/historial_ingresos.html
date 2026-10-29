@@ -162,11 +162,30 @@
           <div class="cilindros-box-header">
             CILINDROS REGISTRADOS ({{ cilindrosVisibles(itemSeleccionado).length }}):
           </div>
-          <div *ngFor="let cil of cilindrosVisibles(itemSeleccionado)" class="cilindro-row">
-            • Serie: <strong style="color: #0f172a;">{{ cil.numero_serie || cil.numeroSerie || cil.serie }}</strong>
-            <span *ngIf="cil.tipo_gas || cil.tipoGas"> | {{ cil.tipo_gas || cil.tipoGas }}</span>
-            <span *ngIf="cil.capacidad"> ({{ cil.capacidad }})</span>
-            <span *ngIf="cil.estado_cilindro || cil.estado"> - {{ cil.estado_cilindro || cil.estado }}</span>
+          <ion-button size="small" expand="block" fill="outline" class="btn-imprimir-todos"
+            *ngIf="cilindrosVisibles(itemSeleccionado).length > 1" (click)="imprimirTodos()">
+            <ion-icon name="print-outline" slot="start"></ion-icon>
+            Imprimir todos ({{ cilindrosVisibles(itemSeleccionado).length }})
+          </ion-button>
+          <div *ngFor="let cil of cilindrosVisibles(itemSeleccionado)" class="cilindro-qr-item">
+            <div class="qr-box">
+              <img *ngIf="codigoDe(cil) as codigo; else codigoCargando" [src]="codigo" alt="Código de barras de la serie" />
+              <ng-template #codigoCargando><ion-spinner name="crescent"></ion-spinner></ng-template>
+            </div>
+            <div class="qr-info">
+              <span class="qr-etiqueta">Serie</span>
+              <strong class="qr-serie">{{ serieDe(cil) }}</strong>
+              <span class="qr-gas" *ngIf="cil.tipo_gas || cil.tipoGas || cil.capacidad || cil.estado_cilindro || cil.estado">
+                {{ cil.tipo_gas || cil.tipoGas }}<span *ngIf="cil.capacidad"> ({{ cil.capacidad }})</span><span *ngIf="cil.estado_cilindro || cil.estado"> - {{ cil.estado_cilindro || cil.estado }}</span>
+              </span>
+              <span class="qr-etiqueta">Propietario</span>
+              <strong class="qr-propietario">{{ propietarioDe(cil) }}</strong>
+              <span class="qr-doc" *ngIf="documentoDe(cil)">{{ documentoDe(cil) }}</span>
+            </div>
+            <ion-button size="small" expand="block" class="btn-imprimir" [disabled]="!codigoDe(cil)" (click)="imprimirCodigo(cil)">
+              <ion-icon name="print-outline" slot="start"></ion-icon>
+              Imprimir
+            </ion-button>
           </div>
         </div>
 

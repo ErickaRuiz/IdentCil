@@ -1,4 +1,4 @@
-import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -35,11 +35,11 @@ import {
   flaskOutline,
   chevronForwardOutline,
   cubeOutline,
-  timeOutline, storefrontOutline, swapHorizontalOutline } from 'ionicons/icons';
+  timeOutline, storefrontOutline, swapHorizontalOutline, notificationsOutline, logoWhatsapp, mailOutline } from 'ionicons/icons';
 import { BarcodeScanner } from '@capacitor-mlkit/barcode-scanning';
 import { MENSAJE_ESCANER_DESCARGANDO, prepararEscanerQR } from '../services/escaner-qr';
 import { SupabaseService } from '../services/supabase';
-import { obtenerEstado, estaDentro, haSalido, normalizarSerie, EstadoCilindro } from '../services/cilindro-estado';
+import { obtenerEstado, cargarEstados, estaDentro, haSalido, normalizarSerie, EstadoCilindro } from '../services/cilindro-estado';
 import { IonModal, IonTitle } from "@ionic/angular";
 
 interface ResultadoCilindro {
@@ -51,6 +51,19 @@ interface ResultadoCilindro {
   fecha: string | null;     // fecha del último movimiento (dd/mm/aaaa), si el estado la trae
   estadoCilindro: string | null; // estado con el que se registró el cilindro (ej. LLENO, VACÍO...)
   viaTransferencia?: boolean;    // true si el almacén actual viene de una transferencia entre almacenes
+}
+
+// Un préstamo por vencer (o vencido) que aún tiene cilindros con el cliente
+interface RecordatorioPrestamo {
+  salidaId: any;
+  clienteId: any;
+  cliente: string;
+  telefono: string;
+  email: string;
+  medio: string;               // WHATSAPP o CORREO (el que se registró para ese cliente)
+  vence: Date;
+  cilindros: { serie: string; gas: string }[];
+  pago: { moneda: string; total: number | null; aCuenta: number | null; restante: number | null } | null;
 }
 
 @Component({
@@ -73,7 +86,7 @@ interface ResultadoCilindro {
     IonSpinner
   ]
 })
-export class HomePage implements OnInit {
+export class HomePage implements OnInit, OnDestroy {
   saludo: string = 'Bienvenido';
   nombre: string = 'Usuario';
 
@@ -83,6 +96,16 @@ export class HomePage implements OnInit {
   noEncontrado: boolean = false;
   sugerencias: any[] = [];
   resultado: ResultadoCilindro | null = null;
+
+  // ---------------- Recordatorios de préstamos ----------------
+  readonly MINUTOS_AVISO = 60;   // aparece en la lista cuando faltan estos minutos o menos para que venza
+  readonly EMPRESA_NOMBRE = 'ELECTRAMETAL NORPERU SAC';
+  recordatorios: RecordatorioPrestamo[] = [];
+  cargandoRecordatorios: boolean = false;
+  ahora: number = Date.now();
+  private timerReloj: any = null;
+  private timerCarga: any = null;
+  private ultimaCantidadAvisada: number = 0;
 
   // Nombres de los almacenes (id -> nombre), se cargan una sola vez
   private almacenesNombre: { [id: number]: string } | null = null;
@@ -100,7 +123,7 @@ export class HomePage implements OnInit {
     private toastController: ToastController,
     private cdr: ChangeDetectorRef
   ) {
-    addIcons({logOutOutline,barcodeOutline,searchOutline,closeCircle,scanOutline,helpCircle,chevronForwardOutline,flaskOutline,checkmarkCircle,alertCircle,cubeOutline,businessOutline,arrowDownCircleOutline,exitOutline,arrowUpCircleOutline,storefrontOutline,peopleOutline,timeOutline,documentTextOutline,locationOutline,swapHorizontalOutline});
+    addIcons({logOutOutline,barcodeOutline,searchOutline,closeCircle,scanOutline,helpCircle,chevronForwardOutline,flaskOutline,checkmarkCircle,alertCircle,cubeOutline,businessOutline,arrowDownCircleOutline,exitOutline,arrowUpCircleOutline,storefrontOutline,peopleOutline,timeOutline,documentTextOutline,locationOutline,swapHorizontalOutline,notificationsOutline,logoWhatsapp,mailOutline});
   }
 
   async ngOnInit() {
@@ -109,6 +132,272 @@ export class HomePage implements OnInit {
 
   ionViewWillEnter() {
     this.obtenerDatosUsuario();
+    this.iniciarRecordatorios();
+  }
+
+  ionViewWillLeave() {
+    this.detenerRecordatorios();
+  }
+
+  ngOnDestroy() {
+    this.detenerRecordatorios();
+  }
+
+  // ======================= RECORDATORIOS DE PRÉSTAMOS =======================
+
+  /** Carga la lista, refresca los datos cada 5 min y actualiza los "minutos" cada 30 s. */
+  private iniciarRecordatorios() {
+    this.detenerRecordatorios();
+    this.cargarRecordatorios();
+    this.timerReloj = setInterval(() => {
+      this.ahora = Date.now();
+      this.cdr.detectChanges();
+    }, 30000);
+    this.timerCarga = setInterval(() => this.cargarRecordatorios(), 300000);
+  }
+
+  private detenerRecordatorios() {
+    if (this.timerReloj) { clearInterval(this.timerReloj); this.timerReloj = null; }
+    if (this.timerCarga) { clearInterval(this.timerCarga); this.timerCarga = null; }
+  }
+
+  /**
+   * Busca los préstamos que vencen dentro de MINUTOS_AVISO (o que ya vencieron) y que todavía
+   * tienen cilindros afuera, con el mismo cliente. Los que ya se recogieron no aparecen.
+   */
+  async cargarRecordatorios() {
+    if (this.cargandoRecordatorios) return;
+    this.cargandoRecordatorios = true;
+
+    try {
+      const limite = new Date(Date.now() + this.MINUTOS_AVISO * 60000).toISOString();
+      const { data: salidas, error } = await this.supabaseService.supabase
+        .from('salida_cilindros')
+        .select('*')
+        .not('vencimiento_at', 'is', null)
+        .not('cliente_id', 'is', null)
+        .lte('vencimiento_at', limite);
+
+      if (error || !salidas) {
+        console.warn('No se pudieron leer los préstamos:', error);
+        return;
+      }
+      if (salidas.length === 0) {
+        this.recordatorios = [];
+        this.ultimaCantidadAvisada = 0;
+        return;
+      }
+
+      const estados = await cargarEstados(this.supabaseService.supabase);
+
+      // Salidas candidatas por serie
+      const candidatasPorSerie = new Map<string, any[]>();
+      salidas.forEach((sal: any) => {
+        const cils = Array.isArray(sal.cilindros_egresados) ? sal.cilindros_egresados : [];
+        cils.forEach((x: any) => {
+          const serie = normalizarSerie(x?.numero_serie || x?.numeroSerie || x?.serie || '');
+          if (!serie) return;
+          candidatasPorSerie.set(serie, [...(candidatasPorSerie.get(serie) || []), sal]);
+        });
+      });
+
+      const tiempo = (sal: any): number => {
+        const v = sal.created_at || sal.fecha_salida || sal.fecha_registro || sal.fecha;
+        return v ? new Date(v).getTime() : NaN;
+      };
+
+      const porSalida = new Map<string, RecordatorioPrestamo>();
+
+      candidatasPorSerie.forEach((lista, serie) => {
+        const est: EstadoCilindro | undefined = estados.get(serie);
+        if (!est || !haSalido(est)) return;                    // ya regresó o nunca salió
+
+        const delCliente = lista.filter((sal: any) => sal.cliente_id === est.clienteId);
+        if (delCliente.length === 0) return;                   // ahora lo tiene otro
+
+        const distancia = (sal: any) => {
+          const t = tiempo(sal);
+          return isFinite(t) ? Math.abs(t - est.ms) : Infinity;
+        };
+        const sal = delCliente.reduce((a: any, b: any) => (distancia(b) < distancia(a) ? b : a));
+        if (isFinite(distancia(sal)) && distancia(sal) > 12 * 3600000) return; // su última salida fue otra
+
+        const clave = String(sal.id);
+        if (!porSalida.has(clave)) {
+          const vence = new Date(sal.vencimiento_at);
+          if (isNaN(vence.getTime())) return;
+          porSalida.set(clave, {
+            salidaId: sal.id,
+            clienteId: sal.cliente_id,
+            cliente: 'Cliente',
+            telefono: '',
+            email: '',
+            medio: '',
+            vence,
+            cilindros: [],
+            pago: sal.garantia_total !== null && sal.garantia_total !== undefined ? {
+              moneda: sal.garantia_moneda || 'PEN',
+              total: sal.garantia_total ?? null,
+              aCuenta: sal.garantia_monto ?? null,
+              restante: sal.garantia_restante ?? null
+            } : null
+          });
+        }
+
+        const gas = (est as any).tipoGas || '';
+        porSalida.get(clave)!.cilindros.push({ serie: est.serie || serie, gas });
+      });
+
+      const lista = Array.from(porSalida.values());
+
+      // Datos del cliente (nombre y contacto) en una sola consulta
+      const ids = Array.from(new Set(lista.map(r => r.clienteId)));
+      if (ids.length > 0) {
+        const { data: clientes, error: errCli } = await this.supabaseService.supabase
+          .from('clientes')
+          .select('*')
+          .in('id', ids);
+
+        if (errCli) {
+          console.warn('No se pudieron leer los clientes de los recordatorios:', errCli);
+        } else {
+          const mapa: { [id: string]: any } = {};
+          (clientes || []).forEach((cli: any) => { mapa[String(cli.id)] = cli; });
+          lista.forEach(r => {
+            const cli = mapa[String(r.clienteId)];
+            if (!cli) return;
+            r.cliente = cli.nombre_razon_social || cli.razon_social || cli.nombre || 'Cliente';
+            r.telefono = String(cli.telefono || cli.celular || cli.whatsapp || '').trim();
+            r.email = String(cli.email || cli.correo || '').trim();
+            r.medio = cli.medio_alerta || '';
+          });
+        }
+      }
+
+      lista.sort((a, b) => a.vence.getTime() - b.vence.getTime());
+      this.recordatorios = lista;
+      this.ahora = Date.now();
+
+      // Aviso en pantalla cuando aparecen recordatorios nuevos
+      if (lista.length > this.ultimaCantidadAvisada) {
+        this.mostrarToast(
+          lista.length === 1
+            ? 'Tienes 1 préstamo por avisar al cliente.'
+            : `Tienes ${lista.length} préstamos por avisar a los clientes.`,
+          'warning'
+        );
+      }
+      this.ultimaCantidadAvisada = lista.length;
+    } catch (err) {
+      console.warn('Error al cargar los recordatorios:', err);
+    } finally {
+      this.cargandoRecordatorios = false;
+      this.cdr.detectChanges();
+    }
+  }
+
+  minutosRestantes(r: RecordatorioPrestamo): number {
+    return Math.round((r.vence.getTime() - this.ahora) / 60000);
+  }
+
+  estaVencido(r: RecordatorioPrestamo): boolean {
+    return this.minutosRestantes(r) < 0;
+  }
+
+  private formatoDuracion(min: number): string {
+    if (min < 60) return `${min} min`;
+    if (min < 1440) {
+      const h = Math.floor(min / 60);
+      const m = min % 60;
+      return m > 0 ? `${h} h ${m} min` : `${h} h`;
+    }
+    const d = Math.floor(min / 1440);
+    return d === 1 ? '1 día' : `${d} días`;
+  }
+
+  textoTiempo(r: RecordatorioPrestamo): string {
+    const m = this.minutosRestantes(r);
+    if (m === 0) return 'Vence ahora';
+    return m > 0 ? `Vence en ${this.formatoDuracion(m)}` : `Venció hace ${this.formatoDuracion(-m)}`;
+  }
+
+  formatoFechaHora(d: Date): string {
+    return d.toLocaleString('es-PE', {
+      day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', hour12: true
+    });
+  }
+
+  private formatoMonto(moneda: string, n: any): string {
+    return `${moneda === 'USD' ? 'US$' : 'S/'} ${Number(n).toFixed(2)}`;
+  }
+
+  textoCilindros(r: RecordatorioPrestamo): string {
+    return r.cilindros.map(c => c.serie).join(', ');
+  }
+
+  textoRestante(r: RecordatorioPrestamo): string {
+    const p = r.pago;
+    if (!p || p.total === null || p.aCuenta === null) return '';
+    const restante = p.restante ?? (p.total - p.aCuenta);
+    return `Resta por pagar: ${this.formatoMonto(p.moneda, restante)}`;
+  }
+
+  irARecordatorios() {
+    document.getElementById('seccion-recordatorios')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  /** Abre WhatsApp (o el correo, según lo registrado) con el recordatorio ya escrito. */
+  recordarCliente(r: RecordatorioPrestamo) {
+    const plural = r.cilindros.length > 1;
+    const series = r.cilindros
+      .map(c => `${c.serie}${c.gas ? ' (' + c.gas + ')' : ''}`)
+      .join(', ');
+
+    let bloque = `• ${plural ? 'Cilindros' : 'Cilindro'} N° ${series}` +
+      `\n   Fecha de término del préstamo: ${this.formatoFechaHora(r.vence)}${this.estaVencido(r) ? ' (ya venció)' : ''}`;
+    if (r.pago && r.pago.total !== null && r.pago.aCuenta !== null) {
+      const restante = r.pago.restante ?? (r.pago.total - r.pago.aCuenta);
+      bloque += `\n   Monto total: ${this.formatoMonto(r.pago.moneda, r.pago.total)}` +
+                `\n   Dejó a cuenta: ${this.formatoMonto(r.pago.moneda, r.pago.aCuenta)}` +
+                `\n   Resta por pagar: ${this.formatoMonto(r.pago.moneda, restante)}`;
+    }
+
+    const mensaje =
+      `Hola ${r.cliente}, le saludamos de ${this.EMPRESA_NOMBRE}. Le recordamos que tiene en su poder:\n\n` +
+      `${bloque}\n\nLe agradecemos coordinar su devolución. Gracias.`;
+
+    const telefono = this.normalizarTelefonoPeru(r.telefono);
+    const prefiereCorreo = r.medio === 'CORREO' || (!telefono && !!r.email);
+
+    if (prefiereCorreo) {
+      if (!/^\S+@\S+\.\S+$/.test(r.email)) {
+        this.mostrarToast('Este cliente no tiene un correo válido registrado.', 'warning');
+        return;
+      }
+      const asunto = `Recordatorio de devolución de cilindros - ${this.EMPRESA_NOMBRE}`;
+      window.open(`mailto:${r.email}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(mensaje)}`, '_blank');
+      return;
+    }
+
+    if (!telefono) {
+      this.mostrarToast('Este cliente no tiene un teléfono registrado.', 'warning');
+      return;
+    }
+    window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(mensaje)}`, '_blank');
+  }
+
+  /** Deja solo dígitos y agrega el 51 de Perú si falta (celular de 9 dígitos). */
+  private normalizarTelefonoPeru(valor: string): string {
+    const digitos = String(valor || '').replace(/\D/g, '');
+    if (digitos.length === 9) return '51' + digitos;
+    if (digitos.length === 11 && digitos.startsWith('51')) return digitos;
+    return digitos.length >= 9 ? digitos : '';
+  }
+
+  private async mostrarToast(mensaje: string, color: string) {
+    const toast = await this.toastController.create({ message: mensaje, duration: 3000, color, position: 'bottom' });
+    await toast.present();
   }
 
   async obtenerDatosUsuario() {
@@ -505,13 +794,5 @@ export class HomePage implements OnInit {
     }
   }
 
-  async mostrarToast(mensaje: string, color: string) {
-    const toast = await this.toastController.create({
-      message: mensaje,
-      duration: 2500,
-      color: color,
-      position: 'bottom'
-    });
-    await toast.present();
-  }
+ 
 }

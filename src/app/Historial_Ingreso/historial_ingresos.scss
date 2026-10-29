@@ -190,3 +190,118 @@
   font-weight: 700;
   text-align: right;
 }
+
+/* ---------- Código de barras de cada cilindro (detalle del ingreso) ---------- */
+
+.cilindro-qr-item {
+  // Vista previa compacta: código pequeño a la izquierda, datos a la derecha
+  display: grid;
+  grid-template-columns: 170px 1fr;
+  gap: 6px 10px;
+  align-items: start;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 8px;
+  margin-top: 6px;
+
+  .qr-box {
+    width: 100%;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 2px;
+
+    img {
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    ion-spinner {
+      color: #00A859;
+      width: 22px;
+      height: 22px;
+    }
+  }
+
+  > ion-button.btn-imprimir {
+    grid-column: 1 / -1;
+    --padding-top: 0;
+    --padding-bottom: 0;
+    height: 32px;
+    font-size: 0.8rem;
+    margin: 0;
+  }
+
+  .qr-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 1px;
+  }
+
+  .qr-etiqueta {
+    font-size: 0.64rem;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    color: #00A859;
+    margin-top: 4px;
+
+    &:first-child {
+      margin-top: 0;
+    }
+  }
+
+  .qr-serie {
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: #0f172a;
+    word-break: break-all;
+  }
+
+  .qr-gas {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: #475569;
+  }
+
+  .qr-propietario {
+    font-size: 0.82rem;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.2;
+    word-break: break-word;
+  }
+
+  .qr-doc {
+    font-size: 0.72rem;
+    color: #64748b;
+  }
+}
+
+/* ---------- Botones de imprimir ---------- */
+
+.btn-imprimir {
+  --background: #00A859;
+  --border-radius: 10px;
+  --box-shadow: 0 3px 8px rgba(0, 168, 89, 0.25);
+  font-weight: 700;
+  text-transform: none;
+  margin: 2px 0 0;
+}
+
+.btn-imprimir-todos {
+  --color: #00A859;
+  --border-color: #00A859;
+  --border-radius: 10px;
+  font-weight: 700;
+  text-transform: none;
+  margin: 8px 0 4px;
+}

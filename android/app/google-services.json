@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "248131178104",
+    "project_id": "electrametalcilindros",
+    "storage_bucket": "electrametalcilindros.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:248131178104:android:597e55577b6fefad42e78d",
+        "android_client_info": {
+          "package_name": "com.identcil.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDBb7SV5wIxvOkf1fJu2J4CQ-W8eXRXDi4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

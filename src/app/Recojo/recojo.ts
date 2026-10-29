@@ -45,7 +45,11 @@ import {
   listOutline,
   chevronForwardOutline,
   calendarOutline,
-  cameraOutline
+  cameraOutline,
+  logoWhatsapp,
+  mailOutline,
+  cashOutline,
+  waterOutline
 } from 'ionicons/icons';
 import { SupabaseService } from '../services/supabase';
 import { normalizarSerie, obtenerEstado, cargarEstados, haSalido, EstadoCilindro } from '../services/cilindro-estado';
@@ -145,7 +149,11 @@ export class RecojoComponent {
       listOutline,
       chevronForwardOutline,
       calendarOutline,
-      cameraOutline
+      cameraOutline,
+      logoWhatsapp,
+      mailOutline,
+      cashOutline,
+      waterOutline
     });
   }
 
@@ -250,21 +258,11 @@ export class RecojoComponent {
         .sort((a, b) => b.ms - a.ms);
 
       // Datos del inventario (gas, marca, capacidad) en UNA consulta
-      const inventario = new Map<string, any>();
-      if (fuera.length > 0) {
-        const { data, error } = await this.supabase.supabase
-          .from('cilindros')
-          .select('*')
-          .in('numero_serie', fuera.map(e => e.serie));
-        if (error) {
-          console.warn('No se pudieron leer los datos del inventario:', error);
-        } else {
-          (data || []).forEach((c: any) => inventario.set(normalizarSerie(c.numero_serie), c));
-        }
-      }
+      const inventario = await this.buscarInventarioPorSeries(fuera.map(e => e.serie));
 
       this.cilindrosEnSalida = fuera.map(e => this.armarFicha(inventario.get(e.serie), e));
       await this.adjuntarNombresClientes(this.cilindrosEnSalida);
+      await this.adjuntarDatosPrestamo(this.cilindrosEnSalida);
     } catch (err) {
       console.error('Error al cargar los cilindros que salieron:', err);
       this.cilindrosEnSalida = [];
@@ -274,6 +272,44 @@ export class RecojoComponent {
       this.cargandoLista = false;
       this.cdRef.detectChanges();
     }
+  }
+
+  /** Escapa % _ \\ para usar la serie dentro de un ilike (igual que en Registro de cilindros). */
+  private escaparIlike(valor: string): string {
+    return valor.replace(/[\\%_]/g, '\\$&');
+  }
+
+  /**
+   * Busca en `cilindros` los datos (gas, marca, capacidad) de varias series SIN distinguir
+   * mayúsculas/minúsculas, igual que Registro de cilindros. Así "PRUEBA" encuentra "Prueba".
+   * Devuelve un mapa con la serie normalizada como clave.
+   */
+  private async buscarInventarioPorSeries(series: string[]): Promise<Map<string, any>> {
+    const inventario = new Map<string, any>();
+    const unicas = Array.from(new Set(series.filter(x => !!x)));
+    const TAMANO_LOTE = 50;
+
+    for (let i = 0; i < unicas.length; i += TAMANO_LOTE) {
+      const lote = unicas.slice(i, i + TAMANO_LOTE);
+      const filtro = lote
+        .map(serie => {
+          const valor = this.escaparIlike(serie).replace(/[\\"]/g, '\\$&');
+          return `numero_serie.ilike."${valor}"`;
+        })
+        .join(',');
+
+      const { data, error } = await this.supabase.supabase
+        .from('cilindros')
+        .select('*')
+        .or(filtro);
+
+      if (error) {
+        console.warn('No se pudieron leer los datos del inventario:', error);
+        continue;
+      }
+      (data || []).forEach((c: any) => inventario.set(normalizarSerie(c.numero_serie), c));
+    }
+    return inventario;
   }
 
   /** Texto de a dónde fue el cilindro cuando no hay un cliente con nombre. */
@@ -295,17 +331,21 @@ export class RecojoComponent {
     );
 
     const mapa: { [id: number]: string } = {};
+    const contactos: { [id: number]: any } = {};
     if (ids.length > 0) {
       try {
         const { data, error } = await this.supabase.supabase
           .from('clientes')
-          .select('id, nombre_razon_social')
+          .select('*')
           .in('id', ids);
 
         if (error || !data) {
           console.warn('No se pudieron resolver los nombres de clientes de la lista:', error);
         } else {
-          data.forEach((c: any) => { mapa[c.id] = c.nombre_razon_social; });
+          data.forEach((c: any) => {
+            mapa[c.id] = c.nombre_razon_social;
+            contactos[c.id] = c;
+          });
         }
       } catch (err) {
         console.warn('Error inesperado al resolver nombres de clientes:', err);
@@ -315,7 +355,172 @@ export class RecojoComponent {
     cilindros.forEach((c: any) => {
       const est: EstadoCilindro = c._est;
       c._clienteNombre = (est.clienteId && mapa[est.clienteId]) || this.textoDestinoSinCliente(est);
+
+      // Datos de contacto para el botón "Recordar"
+      const cli = est.clienteId ? contactos[est.clienteId] : null;
+      c._clienteTelefono = String(cli?.telefono || cli?.celular || cli?.whatsapp || '').trim();
+      c._clienteEmail = String(cli?.email || cli?.correo || '').trim();
+      c._medioAlerta = cli?.medio_alerta || '';
     });
+  }
+
+  /**
+   * Busca, para cada cilindro de la lista, la salida de la que salió y agrega `_prestamo` con
+   * la fecha en que termina el préstamo y el detalle de pago (total, a cuenta, restante).
+   * Si falla o la salida no tiene préstamo/garantía, el recordatorio sale sin esos datos.
+   */
+  private async adjuntarDatosPrestamo(cilindros: any[]) {
+    const ids = Array.from(
+      new Set(cilindros.map((c: any) => c._est?.clienteId).filter((id: any) => !!id))
+    );
+    if (ids.length === 0) return;
+
+    try {
+      const { data, error } = await this.supabase.supabase
+        .from('salida_cilindros')
+        .select('*')
+        .in('cliente_id', ids);
+
+      if (error || !data) {
+        console.warn('No se pudieron leer los datos del préstamo:', error);
+        return;
+      }
+
+      const tiempo = (sal: any): number => {
+        const v = sal.created_at || sal.fecha_salida || sal.fecha_registro || sal.fecha;
+        return v ? new Date(v).getTime() : NaN;
+      };
+
+      cilindros.forEach((c: any) => {
+        const est: EstadoCilindro = c._est;
+        if (!est?.clienteId) return;
+
+        const serie = normalizarSerie(c.numero_serie);
+        const candidatas = data.filter((sal: any) =>
+          sal.cliente_id === est.clienteId &&
+          Array.isArray(sal.cilindros_egresados) &&
+          sal.cilindros_egresados.some((x: any) =>
+            normalizarSerie(x?.numero_serie || x?.numeroSerie || x?.serie || '') === serie)
+        );
+        if (candidatas.length === 0) return;
+
+        // Si el cilindro salió varias veces al mismo cliente, se toma la salida más cercana a su último movimiento
+        const distancia = (sal: any) => {
+          const t = tiempo(sal);
+          return isFinite(t) ? Math.abs(t - est.ms) : Infinity;
+        };
+        const sal = candidatas.reduce((a: any, b: any) => (distancia(b) < distancia(a) ? b : a));
+
+        let vence: Date | null = null;
+        if (sal.vencimiento_at) vence = new Date(sal.vencimiento_at);
+        else if (sal.fecha_vencimiento) vence = new Date(`${sal.fecha_vencimiento}T00:00:00`);
+
+        c._prestamo = {
+          salidaId: sal.id,
+          vence: vence && !isNaN(vence.getTime()) ? vence : null,
+          moneda: sal.garantia_moneda || 'PEN',
+          total: sal.garantia_total ?? null,
+          aCuenta: sal.garantia_monto ?? null,
+          restante: sal.garantia_restante ?? null
+        };
+      });
+    } catch (err) {
+      console.warn('Error inesperado al leer los datos del préstamo:', err);
+    }
+  }
+
+  formatoFechaHora(d: Date): string {
+    return d.toLocaleString('es-PE', {
+      day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', hour12: true
+    });
+  }
+
+  /** Capacidad legible del cilindro (litros o contenido + unidad), vacío si no está registrada. */
+  capacidadTexto(cil: any): string {
+    const valor = cil?.litros || cil?.contenido;
+    return valor ? `${valor} ${cil.unidad_medida || ''}`.trim() : '';
+  }
+
+  prestamoVencido(p: any): boolean {
+    return !!p?.vence && p.vence.getTime() < Date.now();
+  }
+
+  formatoMontoPrestamo(moneda: string, n: any): string {
+    const simbolo = moneda === 'USD' ? 'US$' : 'S/';
+    return `${simbolo} ${Number(n).toFixed(2)}`;
+  }
+
+  /**
+   * Abre WhatsApp (o el correo, según el medio que se registró para ese cliente) con un
+   * recordatorio ya escrito. La persona solo presiona "enviar". Incluye todos los cilindros
+   * que ese cliente tiene pendientes de devolver.
+   */
+  recordarAlCliente(cil: any, event?: Event) {
+    event?.stopPropagation();
+
+    const clienteId = cil?._est?.clienteId;
+    const nombre = cil._clienteNombre || 'cliente';
+    const pendientes = this.cilindrosEnSalida.filter((c: any) => c._est?.clienteId === clienteId);
+
+    // Los cilindros de una misma salida comparten fecha de término y pago: se agrupan en un bloque
+    const grupos = new Map<string, any[]>();
+    pendientes.forEach((c: any) => {
+      const clave = String(c._prestamo?.salidaId ?? 'sin-datos');
+      grupos.set(clave, [...(grupos.get(clave) || []), c]);
+    });
+
+    const bloques = Array.from(grupos.values()).map((lista: any[]) => {
+      const series = lista
+        .map((c: any) => `${c.numero_serie}${c.tipo_gas ? ' (' + c.tipo_gas + ')' : ''}`)
+        .join(', ');
+      const p = lista[0]._prestamo;
+
+      let texto = `• ${lista.length > 1 ? 'Cilindros' : 'Cilindro'} N° ${series}`;
+      if (p?.vence) {
+        const vencido = p.vence.getTime() < Date.now() ? ' (ya venció)' : '';
+        texto += `\n   Fecha de término del préstamo: ${this.formatoFechaHora(p.vence)}${vencido}`;
+      }
+      if (p && p.total !== null && p.aCuenta !== null) {
+        texto += `\n   Monto total: ${this.formatoMontoPrestamo(p.moneda, p.total)}` +
+                 `\n   Dejó a cuenta: ${this.formatoMontoPrestamo(p.moneda, p.aCuenta)}` +
+                 `\n   Resta por pagar: ${this.formatoMontoPrestamo(p.moneda, p.restante ?? (p.total - p.aCuenta))}`;
+      }
+      return texto;
+    });
+
+    const mensaje =
+      `Hola ${nombre}, le saludamos de ${this.razonSocial}. Le recordamos que tiene en su poder:\n\n` +
+      `${bloques.join('\n\n')}\n\n` +
+      `Le agradecemos coordinar su devolución. Gracias.`;
+
+    const telefono = this.normalizarTelefonoPeru(cil._clienteTelefono);
+    const correo = cil._clienteEmail;
+    const prefiereCorreo = cil._medioAlerta === 'CORREO' || (!telefono && !!correo);
+
+    if (prefiereCorreo) {
+      if (!/^\S+@\S+\.\S+$/.test(correo)) {
+        this.mostrarToast('Este cliente no tiene un correo válido registrado.', 'warning');
+        return;
+      }
+      const asunto = `Recordatorio de devolución de cilindros - ${this.razonSocial}`;
+      window.open(`mailto:${correo}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(mensaje)}`, '_blank');
+      return;
+    }
+
+    if (!telefono) {
+      this.mostrarToast('Este cliente no tiene un teléfono registrado.', 'warning');
+      return;
+    }
+    window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(mensaje)}`, '_blank');
+  }
+
+  /** Deja solo dígitos y agrega el 51 de Perú si falta (celular de 9 dígitos). */
+  private normalizarTelefonoPeru(valor: string): string {
+    const digitos = String(valor || '').replace(/\D/g, '');
+    if (digitos.length === 9) return '51' + digitos;
+    if (digitos.length === 11 && digitos.startsWith('51')) return digitos;
+    return digitos.length >= 9 ? digitos : '';
   }
 
   filtrarListaCilindros(event?: any) {
@@ -415,7 +620,8 @@ export class RecojoComponent {
       const { data, error } = await this.supabase.supabase
         .from('cilindros')
         .select('*')
-        .eq('numero_serie', serie)
+        .ilike('numero_serie', this.escaparIlike(serie))
+        .limit(1)
         .maybeSingle();
 
       if (error) {
@@ -444,6 +650,7 @@ export class RecojoComponent {
 
       // Solo llega hasta acá si su último movimiento fue una salida
       this.cilindroEncontrado = this.armarFicha(data, estado);
+      await this.adjuntarDatosPrestamo([this.cilindroEncontrado]);
 
       // 3) Resolver el nombre del cliente por separado (best-effort)
       this.origenEntidadNombre = await this.resolverNombreCliente(estado);
@@ -609,6 +816,8 @@ export class RecojoComponent {
       const cil = this.cilindroEncontrado || {};
       const userRes = await this.supabase.supabase.auth.getUser();
       const usuarioId = userRes?.data?.user?.id || null;
+      // Nombre de quien registra el recojo, para mostrarlo en reportes y PDF
+      const nombreUsuario = await this.nombreUsuarioActual();
 
       const detalle = [
         `Recojo de ${this.recojo.cliente}`,
@@ -628,6 +837,7 @@ export class RecojoComponent {
           cilindros_ingresados: [{
             numero_serie: normalizarSerie(serie),
             tipo_gas: cil.tipo_gas || '',
+            registrado_por: nombreUsuario,
             capacidad: `${cil.litros || cil.contenido || ''} ${cil.unidad_medida || ''}`.trim(),
             // Trazabilidad de la identificación. Va aquí, en el JSONB del
             // reingreso, y no en la tabla `recojos`: esa tabla tiene columnas
@@ -648,6 +858,37 @@ export class RecojoComponent {
   }
 
   // ===== COMPROBANTE DE DEVOLUCIÓN EN PDF =====
+
+  /** Nombre de quien tiene la sesión abierta (el que registra el recojo). */
+  private async nombreUsuarioActual(): Promise<string> {
+    let email = '';
+    let id: any = null;
+    try {
+      const { data } = await this.supabase.supabase.auth.getUser();
+      const u: any = data?.user;
+      if (u) {
+        const m: any = u.user_metadata || {};
+        const n = m['nombre'] || m['nombres'] || m['name'] || m['full_name'] || m['display_name'];
+        if (n) return String(n);
+        email = u.email || '';
+        id = u.id;
+      }
+    } catch { /* se sigue con la búsqueda por tabla */ }
+
+    if (id) {
+      for (const tabla of ['perfiles', 'usuarios', 'profiles']) {
+        try {
+          const { data, error } = await this.supabase.supabase.from(tabla).select('*').eq('id', id).maybeSingle();
+          if (!error && data) {
+            const n = (data as any).nombre_completo || (data as any).nombre || (data as any).nombres
+              || (data as any).full_name || (data as any).name || (data as any).email || (data as any).correo;
+            if (n) return String(n);
+          }
+        } catch { /* la tabla puede no existir */ }
+      }
+    }
+    return email || 'Usuario no identificado';
+  }
 
   /**
    * Reúne todo lo que lleva el comprobante: datos del recojo, del cliente que
@@ -680,6 +921,7 @@ export class RecojoComponent {
 
     return {
       fechaRecojo,
+      usuario: await this.nombreUsuarioActual(),
       fechaSalida: cil.fecha_ultima_salida ? new Date(cil.fecha_ultima_salida) : null,
       almacenOrigen: this.obtenerNombreAlmacenOrigen(),
       almacenDestino: this.obtenerNombreAlmacenDestino(),
@@ -797,6 +1039,7 @@ export class RecojoComponent {
     fila('Estado al recoger', c.estado);
     fila('Regresó al almacén', c.almacenDestino || '-');
     fila('Recibido a nombre de', this.razonSocial);
+    fila('Registrado por', c.usuario || 'Usuario no identificado');
     y += 3;
 
     // --- Cliente que devuelve ---
@@ -860,7 +1103,7 @@ export class RecojoComponent {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.text('Nombre, DNI y firma', M + 42, y, { align: 'center' });
-    doc.text(this.razonSocial, ANCHO - M - 42, y, { align: 'center' });
+    doc.text(c.usuario || this.razonSocial, ANCHO - M - 42, y, { align: 'center' });
 
     const nombre = String(cil.numero_serie || 'cilindro').replace(/[^a-zA-Z0-9_-]/g, '_');
     doc.save(`comprobante_devolucion_${nombre}.pdf`);

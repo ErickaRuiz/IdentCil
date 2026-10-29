@@ -83,16 +83,24 @@
 .ver-lista-link {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 10px;
-  padding: 8px 4px 0 4px;
-  font-size: 0.78rem;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 11px 14px;
+  font-size: 0.9rem;
   font-weight: 700;
   color: #348f1d;
+  background: #f0fbee;
+  border: 1.5px solid #348f1d;
+  border-radius: 12px;
   cursor: pointer;
 
+  &:active {
+    background: #dff5da;
+  }
+
   ion-icon {
-    font-size: 1rem;
+    font-size: 1.2rem;
     flex-shrink: 0;
   }
 }
@@ -307,5 +315,107 @@ ion-item.custom-select {
   &.badge-mezcla {
     background: #e2e8f0;
     color: #78350f;
+  }
+}
+
+/* FILAS DE LA LISTA "CILINDROS QUE SALIERON" */
+.fila-cilindro {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-left: 5px solid #0d9488;
+  border-radius: 14px;
+  padding: 12px;
+  margin-bottom: 12px;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
+  cursor: pointer;
+
+  &:active {
+    background: #f0fdfa;
+  }
+}
+
+.fila-icono {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #ccfbf1;
+  color: #0d9488;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+
+  ion-icon {
+    font-size: 1.4rem;
+  }
+}
+
+.fila-datos {
+  flex: 1;
+  min-width: 0;
+}
+
+.fila-serie {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+
+  .serie-texto {
+    font-size: 1rem;
+    font-weight: 800;
+    color: #0f172a;
+    word-break: break-all;
+  }
+}
+
+.fila-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.8rem;
+  color: #475569;
+
+  .meta-linea {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+
+    ion-icon {
+      color: #0d9488;
+      font-size: 0.95rem;
+      flex-shrink: 0;
+    }
+
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+}
+
+.fila-acciones {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+
+  ion-button {
+    margin: 0;
+    --border-radius: 10px;
+    font-weight: 700;
+    font-size: 0.75rem;
+  }
+
+  .fila-flecha {
+    color: #cbd5e1;
+    font-size: 1.1rem;
   }
 }

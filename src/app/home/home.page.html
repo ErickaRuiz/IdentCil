@@ -10,6 +10,12 @@
     </div>
 
     <ion-buttons slot="end">
+      <ion-button (click)="irARecordatorios()" aria-label="Recordatorios de préstamos">
+        <span class="campana">
+          <ion-icon slot="icon-only" name="notifications-outline"></ion-icon>
+          <span class="campana-badge" *ngIf="recordatorios.length > 0">{{ recordatorios.length }}</span>
+        </span>
+      </ion-button>
       <ion-button (click)="cerrarSesion()">
         <ion-icon slot="icon-only" name="log-out-outline"></ion-icon>
       </ion-button>
@@ -23,6 +29,33 @@
     <div class="user-info">
       <h2>¡{{ saludo || 'Bienvenido' }}, {{ nombre || 'Usuario' }}! 👋</h2>
       <p>Has iniciado sesión correctamente. Gestiona las operaciones de cilindros a continuación.</p>
+    </div>
+  </div>
+
+  <!-- Recordatorios de préstamos: clientes a los que hay que avisar -->
+  <div class="recordatorios-card" id="seccion-recordatorios" *ngIf="recordatorios.length > 0">
+    <div class="rec-head">
+      <div class="rec-head-icon"><ion-icon name="notifications-outline"></ion-icon></div>
+      <div>
+        <h3>Recordatorios de préstamos</h3>
+        <span>{{ recordatorios.length }} {{ recordatorios.length === 1 ? 'cliente por avisar' : 'clientes por avisar' }}</span>
+      </div>
+    </div>
+
+    <div class="rec-fila" *ngFor="let r of recordatorios" [class.vencido]="estaVencido(r)">
+      <div class="rec-info">
+        <div class="rec-cliente">{{ r.cliente }}</div>
+        <div class="rec-linea"><ion-icon name="cube-outline"></ion-icon> {{ textoCilindros(r) }}</div>
+        <div class="rec-tiempo">
+          <ion-icon name="time-outline"></ion-icon>
+          <strong>{{ textoTiempo(r) }}</strong> · {{ formatoFechaHora(r.vence) }}
+        </div>
+        <div class="rec-restante" *ngIf="textoRestante(r)">{{ textoRestante(r) }}</div>
+      </div>
+      <button type="button" class="btn-recordar" (click)="recordarCliente(r)">
+        <ion-icon [name]="r.medio === 'CORREO' ? 'mail-outline' : 'logo-whatsapp'"></ion-icon>
+        Recordar
+      </button>
     </div>
   </div>
 
