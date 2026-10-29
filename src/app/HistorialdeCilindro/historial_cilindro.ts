@@ -70,6 +70,7 @@ interface CilindroHistorial {
   id: any;
   serie: string;
   tipoGas: string;
+  capacidad: string;
   clienteNombre: string;
   clienteDoc: string;
   situacion: 'DENTRO' | 'FUERA' | 'SIN_MOVIMIENTOS';
@@ -341,6 +342,7 @@ export class HistorialDeCilindroPage implements OnInit {
           id: c.id,
           serie,
           tipoGas: c.tipo_gas || 'NO ESPECIFICADO',
+          capacidad: this.textoCapacidad(c),
           clienteNombre: c.clientes?.nombre_razon_social || 'SIN CLIENTE',
           clienteDoc: `${c.clientes?.tipo_documento || 'DOC'}: ${c.clientes?.num_documento || '-'}`,
           situacion,
@@ -521,7 +523,70 @@ export class HistorialDeCilindroPage implements OnInit {
     return conHora ? `${this.fmtFecha(d)} ${this.fmtHora(d)}` : this.fmtFecha(d);
   }
 
-  descargarPdf(item: CilindroHistorial) {
+  /** Capacidad según el registro: ACETILENO en kg (contenido), el resto en litros. */
+  private textoCapacidad(c: any): string {
+    const esAcetileno = (c.tipo_gas || '').toString().toUpperCase().includes('ACETILENO');
+    if (esAcetileno) return c.contenido ? `${c.contenido} kg` : 'N/A';
+    if (c.litros) return `${c.litros} L`;
+    return c.contenido ? `${c.contenido} kg` : 'N/A';
+  }
+
+  /** Carga el logo de assets como imagen para incrustarlo en el PDF (null si falla). */
+  private cargarLogo(): Promise<{ data: string, w: number, h: number } | null> {
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth;
+          canvas.height = img.naturalHeight;
+          canvas.getContext('2d')!.drawImage(img, 0, 0);
+          resolve({ data: canvas.toDataURL('image/png'), w: img.naturalWidth, h: img.naturalHeight });
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = 'assets/icon/logo_ele.png';
+    });
+  }
+
+  /**
+   * Perfil que está descargando el PDF: toma al usuario con sesión iniciada en
+   * Supabase (nombre). Si existe una tabla "perfiles" o "usuarios"
+   * con el mismo id, usa esos datos; si no, usa los del propio usuario.
+   */
+  private async obtenerPerfil(): Promise<string> {
+    try {
+      const sb: any = this.supabaseService.supabase;
+      const { data } = await sb.auth.getUser();
+      const u = data?.user;
+      if (!u) return 'No identificado';
+
+      const meta = { ...(u.app_metadata || {}), ...(u.user_metadata || {}) };
+      let nombre: string = meta.nombre || meta.nombres || meta.full_name || meta.name || '';
+      let rol: string = meta.rol || meta.perfil || meta.cargo || '';
+
+      for (const tabla of ['perfiles', 'usuarios']) {
+        try {
+          const { data: fila, error } = await sb.from(tabla).select('*').eq('id', u.id).maybeSingle();
+          if (!error && fila) {
+            nombre = fila.nombre || fila.nombres || fila.nombre_completo || fila.full_name || nombre;
+            rol = fila.rol || fila.perfil || fila.cargo || rol;
+            break;
+          }
+        } catch { /* la tabla no existe: se sigue con los datos de la sesión */ }
+      }
+
+      return nombre ? String(nombre).toUpperCase() : 'No identificado';
+    } catch {
+      return 'No identificado';
+    }
+  }
+
+  async descargarPdf(item: CilindroHistorial) {
+    const logo = await this.cargarLogo();
+    const perfil = await this.obtenerPerfil();
     const doc = new jsPDF({ unit: 'mm', format: 'a4' });
     const M = 14;
     const ANCHO = 210;
@@ -534,28 +599,45 @@ export class HistorialDeCilindroPage implements OnInit {
       }
     };
 
-    // Encabezado
+    // Encabezado (logo a la izquierda, textos a su derecha)
+    const ALTO_LOGO = 16;
+    let xTexto = M;
+    if (logo) {
+      let anchoLogo = ALTO_LOGO * logo.w / logo.h;
+      let altoLogo = ALTO_LOGO;
+      if (anchoLogo > 50) { anchoLogo = 50; altoLogo = anchoLogo * logo.h / logo.w; }
+      doc.addImage(logo.data, 'PNG', M, M, anchoLogo, altoLogo);
+      xTexto = M + anchoLogo + 5;
+    }
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(15);
-    doc.text('ELECTRAMETAL NORPERÚ S.A.C.', M, y + 5);
+    doc.text('ELECTRAMETAL NORPERÚ S.A.C.', xTexto, y + 5);
     y += 11;
     doc.setFontSize(12);
-    doc.text('Historial de cilindro', M, y);
+    doc.text('Historial de cilindro', xTexto, y);
     y += 3;
+    if (logo) y = Math.max(y, M + ALTO_LOGO + 2);
     doc.setDrawColor(0, 168, 89);
     doc.setLineWidth(0.6);
     doc.line(M, y, ANCHO - M, y);
     y += 7;
 
     // Datos del cilindro
-    const estado = item.situacion === 'DENTRO' ? 'Dentro de planta'
-      : item.situacion === 'FUERA' ? 'Fuera de planta' : 'Sin movimientos';
+    const estanciaActual = item.estancias[0] && item.estancias[0].hasta === null ? item.estancias[0] : null;
+    const tenenciaActual = item.tenencias[0] && item.tenencias[0].hasta === null ? item.tenencias[0] : null;
+    const estado = item.situacion === 'DENTRO'
+      ? (estanciaActual ? `Dentro de planta - Almacén: ${estanciaActual.almacen}` : 'Dentro de planta')
+      : item.situacion === 'FUERA'
+        ? (tenenciaActual ? `Fuera de planta - En poder de: ${tenenciaActual.cliente.toUpperCase()}` : 'Fuera de planta')
+        : 'Sin movimientos';
     const datos: [string, string][] = [
       ['Serie', item.serie],
       ['Tipo de gas', item.tipoGas],
+      ['Capacidad', item.capacidad],
       ['Propietario', item.clienteNombre],
       ['Documento', item.clienteDoc],
-      ['Situación actual', estado],
+      ['Estado actual', estado],
+      ['Descargado por', perfil],
       ['Emitido', `${this.fmtFecha(new Date())} ${this.fmtHora(new Date())}`]
     ];
     doc.setFontSize(10);
@@ -563,8 +645,9 @@ export class HistorialDeCilindroPage implements OnInit {
       doc.setFont('helvetica', 'bold');
       doc.text(`${k}:`, M, y);
       doc.setFont('helvetica', 'normal');
-      doc.text(String(v), M + 38, y);
-      y += 6;
+      const lineas: string[] = doc.splitTextToSize(String(v), ANCHO - M - (M + 38));
+      doc.text(lineas, M + 38, y);
+      y += Math.max(lineas.length * 5, 6);
     });
     y += 4;
 

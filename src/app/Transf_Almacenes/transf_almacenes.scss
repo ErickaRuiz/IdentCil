@@ -164,9 +164,57 @@ textarea {
   ion-spinner { width: 20px; height: 20px; color: $verde; }
 
   &.elegido {
-    background: rgba(23, 124, 77, 0.08);
-    border-color: rgba(23, 124, 77, 0.5);
+    box-shadow: 0 0 0 2px $verde;
     .check { color: $verde; }
+  }
+}
+
+// ---------- Color según el tipo de gas ----------
+// Oxígeno verde · Nitrógeno amarillo · Acetileno rojo · CO2 gris · Argón marrón · Mezcla marrón/gris
+.fila,
+.item:not(.conflicto) {
+  &.gas-oxigeno {
+    background: #dcfce7;
+    border: 1px solid #86efac;
+    border-left: 6px solid #16a34a;
+    strong { color: #14532d; }
+    span { color: #15803d; }
+  }
+  &.gas-nitrogeno {
+    background: #fef9c3;
+    border: 1px solid #fde047;
+    border-left: 6px solid #eab308;
+    strong { color: #713f12; }
+    span { color: #a16207; }
+  }
+  &.gas-acetileno {
+    background: #fee2e2;
+    border: 1px solid #fca5a5;
+    border-left: 6px solid #dc2626;
+    strong { color: #7f1d1d; }
+    span { color: #b91c1c; }
+  }
+  &.gas-co2 {
+    background: #e5e7eb;
+    border: 1px solid #cbd5e1;
+    border-left: 6px solid #6b7280;
+    strong { color: #1f2937; }
+    span { color: #4b5563; }
+  }
+  &.gas-argon {
+    background: #efe0d0;
+    border: 1px solid #d6b896;
+    border-left: 6px solid #92400e;
+    strong { color: #451a03; }
+    span { color: #78350f; }
+  }
+  &.gas-mezcla {
+    background: linear-gradient(90deg, #efe0d0 0%, #e5e7eb 100%);
+    border: 1px solid #cbd5e1;
+    border-left: 6px solid #92400e;
+    border-right: 6px solid #6b7280;
+    strong { color: #451a03; }
+    span { color: #57534e; }
   }
 }
 
@@ -268,5 +316,148 @@ textarea {
     > ion-icon { font-size: 2.2rem; color: $verde; flex-shrink: 0; }
     h3 { margin: 0; font-size: 1rem; font-weight: 700; color: #2c3e50; }
     span { font-size: 0.78rem; color: #5f6c73; }
+  }
+}
+
+// ---------- Historial de transferencias ----------
+.btn-historial {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 8px;
+  padding: 6px 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.8);
+  border-radius: 20px;
+  background: transparent;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+
+  ion-icon { font-size: 1rem; }
+}
+
+.card.hist {
+  border-left: 5px solid $morado;
+
+  .hist-top {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+  }
+
+  .hist-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    strong { font-size: 0.95rem; color: #2c3e50; }
+    .hist-ruta { font-size: 0.85rem; font-weight: 700; color: $morado; }
+    .hist-meta { font-size: 0.75rem; color: #7f8c8d; }
+  }
+
+  .hist-flecha {
+    font-size: 1.2rem;
+    color: #94a3b8;
+    transition: transform 0.15s ease;
+
+    &.abierto { transform: rotate(180deg); }
+  }
+
+  .hist-detalle {
+    margin: 0.7rem 0 0.2rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid #eef2f5;
+  }
+
+  .hist-obs {
+    font-size: 0.78rem;
+    color: #5f6c73;
+    margin-bottom: 6px;
+  }
+
+  .hist-serie {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 0;
+    font-size: 0.82rem;
+
+    strong { color: #2c3e50; }
+    span { color: #7f8c8d; text-align: right; }
+  }
+
+  .hist-acciones {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 0.7rem;
+  }
+
+  .btn-hist-ver {
+    flex: 1;
+    padding: 0.75rem;
+    border: 1.5px solid $morado;
+    border-radius: 10px;
+    background: transparent;
+    color: $morado;
+    font-size: 0.95rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    ion-spinner { width: 20px; height: 20px; color: $morado; }
+    &:disabled { opacity: 0.5; }
+  }
+
+  .btn-hist-pdf {
+    flex: 1;
+    margin: 0;
+    width: auto;
+  }
+}
+
+// ---------- Vista previa del PDF ----------
+.vista-pdf {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  background: #525659;
+
+  .vista-pdf-barra {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    background: $verde;
+    color: #fff;
+    font-size: 0.9rem;
+    font-weight: 700;
+  }
+
+  .vista-btn {
+    padding: 6px 14px;
+    border: 1.5px solid #fff;
+    border-radius: 18px;
+    background: transparent;
+    color: #fff;
+    font-size: 0.8rem;
+    font-weight: 700;
+
+    &:disabled { opacity: 0.5; }
+  }
+
+  .vista-btn-pdf { background: #fff; color: $verde; }
+
+  .vista-pdf-frame {
+    flex: 1;
+    width: 100%;
+    border: none;
+    background: #fff;
   }
 }

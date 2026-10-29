@@ -217,16 +217,30 @@
   <ion-card class="custom-card cylinder-detail-card" *ngIf="cilindroEncontrado">
     <ion-card-content>
       <h3>Cilindro: {{ cilindroEncontrado.numero_serie }}</h3>
-      <div class="info-grid">
-        <p><strong>Gas:</strong> <span>{{ cilindroEncontrado.tipo_gas }}</span></p>
-        <p><strong>Marca:</strong> <span>{{ cilindroEncontrado.marca || 'N/A' }}</span></p>
-        <p><strong>Capacidad:</strong> <span>{{ cilindroEncontrado.capacidad_texto || 'N/A' }}</span></p>
-        <p *ngIf="cilindroEncontrado.tipo_gas !== 'ACETILENO'"><strong>Litros:</strong> <span>{{ cilindroEncontrado.litros_texto || 'N/A' }}</span></p>
-        <p class="aviso-no-registrado" *ngIf="!cilindroEncontrado.registrado">Esta serie no está registrada en el inventario.</p>
+
+      <!-- DUEÑO DEL CILINDRO -->
+      <div *ngIf="cilindroEncontrado.registrado" style="background: #f0fdf6; border: 1.5px solid #bbf7d0; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px;">
+        <div style="font-size: 0.68rem; font-weight: 800; color: #00A859; text-transform: uppercase; letter-spacing: 0.5px;">
+          Dueño del cilindro<span *ngIf="duenoTipo"> · {{ duenoTipo }}</span>
+        </div>
+        <div style="font-size: 0.95rem; font-weight: 800; color: #0f172a; line-height: 1.2; margin-top: 2px;">
+          {{ duenoCilindroNombre }}
+        </div>
+        <div *ngIf="duenoCilindroDocumento" style="font-size: 0.75rem; color: #64748b; margin-top: 2px;">
+          {{ duenoCilindroDocumento }}
+        </div>
       </div>
 
+      <div class="info-chips">
+        <span class="gas-badge" [ngClass]="obtenerClaseBadgeGas(cilindroEncontrado.tipo_gas)">{{ cilindroEncontrado.tipo_gas }}</span>
+        <span class="chip"><strong>Marca</strong> {{ cilindroEncontrado.marca || 'N/A' }}</span>
+        <span class="chip"><strong>Capacidad</strong> {{ cilindroEncontrado.capacidad_texto || 'N/A' }}</span>
+        <span class="chip" *ngIf="cilindroEncontrado.tipo_gas !== 'ACETILENO'"><strong>Litros</strong> {{ cilindroEncontrado.litros_texto || 'N/A' }}</span>
+      </div>
+      <p class="aviso-no-registrado" *ngIf="!cilindroEncontrado.registrado">Esta serie no está registrada en el inventario.</p>
+
       <!-- Botón para pasar de la vista previa a la lista -->
-      <ion-button expand="block" color="primary" class="btn-add-list" (click)="agregarCilindroALista()">
+      <ion-button expand="block" class="btn-add-list" (click)="agregarCilindroALista()">
         <ion-icon name="add-circle-outline" slot="start"></ion-icon>
         Agregar a la lista
       </ion-button>
@@ -243,7 +257,16 @@
       <div class="cylinder-number">#{{ i + 1 }}</div>
       <div class="cylinder-info">
         <h4>Serie: {{ item.numeroSerie }}</h4>
-        <p>Gas: <strong>{{ item.tipoGas }}</strong> | Capacidad: {{ item.capacidad }}</p>
+        <div class="item-tags">
+          <span class="tag-group">
+            <span class="tag-label">Tipo de gas:</span>
+            <span class="tag-gas gas-badge" [ngClass]="obtenerClaseBadgeGas(item.tipoGas)">{{ item.tipoGas }}</span>
+          </span>
+          <span class="tag-group">
+            <span class="tag-label">Capacidad:</span>
+            <span class="tag-cap">{{ item.capacidad || 'N/A' }}</span>
+          </span>
+        </div>
       </div>
       <ion-button fill="clear" color="danger" (click)="eliminarSerie(i)">
         <ion-icon slot="icon-only" name="trash-outline"></ion-icon>

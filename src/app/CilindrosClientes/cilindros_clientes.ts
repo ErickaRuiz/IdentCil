@@ -91,6 +91,8 @@ export class CilindrosClientesPage implements OnInit {
   private prestadosPorCliente: Map<number, any[]> = new Map();
 
   private mapaAlmacenes: { [id: number]: string } = {};
+  // cliente_id -> nombre (para mostrar de quién es cada cilindro)
+  private mapaPropietarios: { [id: number]: string } = {};
 
   // --- Modal de detalle: cilindros de UN cliente ---
   modalAbierto: boolean = false;
@@ -174,6 +176,11 @@ export class CilindrosClientesPage implements OnInit {
       const clientesDni = clientesRes.data || [];
       const idsDni = new Set(clientesDni.map((c: any) => c.id));
 
+      this.mapaPropietarios = {};
+      clientesDni.forEach((c: any) => {
+        this.mapaPropietarios[c.id] = (c.nombre_razon_social || 'SIN NOMBRE').toUpperCase();
+      });
+
       // --- 1) PROPIOS: cilindros cuyo cliente_id (propietario) es uno de estos clientes ---
       this.propiosPorCliente = new Map();
       if (idsDni.size > 0) {
@@ -217,6 +224,23 @@ export class CilindrosClientesPage implements OnInit {
         if (errorPrestados) {
           console.error('Error al cargar los cilindros prestados:', errorPrestados);
         } else {
+          // Dueños de los cilindros prestados que aún no tenemos en el mapa (ej. empresas RUC)
+          const idsDuenos = Array.from(new Set(
+            (cilindrosPrestados || [])
+              .map((c: any) => c.cliente_id)
+              .filter((id: any) => id && !this.mapaPropietarios[id])
+          ));
+
+          if (idsDuenos.length > 0) {
+            const { data: duenos } = await this.supabaseService.supabase
+              .from('clientes')
+              .select('id, nombre_razon_social')
+              .in('id', idsDuenos);
+            (duenos || []).forEach((d: any) => {
+              this.mapaPropietarios[d.id] = (d.nombre_razon_social || 'SIN NOMBRE').toUpperCase();
+            });
+          }
+
           const porSerie = new Map<string, any>();
           (cilindrosPrestados || []).forEach((c: any) => porSerie.set(normalizarSerie(c.numero_serie), c));
 
@@ -225,8 +249,7 @@ export class CilindrosClientesPage implements OnInit {
               .map(serie => {
                 const c = porSerie.get(serie);
                 if (!c) return null;
-                const est = estados.get(serie);
-                return this.armarFila(c, est);
+                return this.armarFila(c, estados.get(serie));
               })
               .filter(f => f !== null);
             this.prestadosPorCliente.set(clienteId, filas as any[]);
@@ -271,10 +294,21 @@ export class CilindrosClientesPage implements OnInit {
       color: c.color,
       ph: c.ph,
       procedencia: c.procedencia,
+      capacidad: this.textoCapacidad(c),
+      propietarioId: c.cliente_id || null,
+      propietario: c.cliente_id ? (this.mapaPropietarios[c.cliente_id] || 'Propietario no encontrado') : 'Sin propietario registrado',
       estadoTexto: this.textoUbicacion(est),
       estadoClase: this.claseUbicacion(est),
       fechaMovimiento: est?.fecha || null
     };
+  }
+
+  /** Capacidad según el registro: ACETILENO en kg (contenido), el resto en litros. */
+  private textoCapacidad(c: any): string {
+    const esAcetileno = (c.tipo_gas || '').toString().toUpperCase().includes('ACETILENO');
+    if (esAcetileno) return c.contenido ? `${c.contenido} kg` : 'N/A';
+    if (c.litros) return `${c.litros} L`;
+    return c.contenido ? `${c.contenido} kg` : 'N/A';
   }
 
   /** Texto legible de dónde está el cilindro ahora mismo. */

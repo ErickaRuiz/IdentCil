@@ -45,7 +45,8 @@ import {
  * se registra un cilindro poniendo a esta empresa como propietaria.
  */
 interface EmpresaConCilindros {
-  id: number;
+  id: number;                 // id en la tabla proveedores
+  clienteId: number | null;   // cliente con el mismo RUC (de ahí salen sus cilindros)
   nombre: string;
   ruc: string;
   telefono: string;
@@ -135,12 +136,17 @@ export class CilindrosProveedoresPage implements OnInit {
     this.cdRef.detectChanges();
 
     try {
-      const [empresasRes, almacenesRes, estados] = await Promise.all([
+      const [empresasRes, clientesRes, almacenesRes, estados] = await Promise.all([
+        // Solo los proveedores que están en el registro de proveedores
+        this.supabaseService.supabase
+          .from('proveedores')
+          .select('id, ruc, razon_social, telefono, email, direccion')
+          .order('razon_social', { ascending: true }),
+        // Clientes con RUC: sirven solo para enlazar cada proveedor con sus cilindros (por RUC)
         this.supabaseService.supabase
           .from('clientes')
-          .select('id, nombre_razon_social, num_documento, telefono, email, direccion')
-          .eq('tipo_documento', 'RUC')
-          .order('nombre_razon_social', { ascending: true }),
+          .select('id, num_documento')
+          .eq('tipo_documento', 'RUC'),
         this.supabaseService.supabase
           .from('almacenes')
           .select('id, nombre'),
@@ -151,7 +157,7 @@ export class CilindrosProveedoresPage implements OnInit {
       ]);
 
       if (empresasRes.error) {
-        console.error('Error al cargar empresas RUC:', empresasRes.error);
+        console.error('Error al cargar proveedores:', empresasRes.error);
         this.listaEmpresas = [];
         this.empresasFiltradas = [];
         return;
@@ -160,8 +166,18 @@ export class CilindrosProveedoresPage implements OnInit {
       this.mapaAlmacenes = {};
       (almacenesRes.data || []).forEach((a: any) => { this.mapaAlmacenes[a.id] = a.nombre; });
 
+      const clientePorRuc = new Map<string, number>();
+      (clientesRes.data || []).forEach((c: any) => {
+        const r = String(c.num_documento || '').trim();
+        if (r) clientePorRuc.set(r, c.id);
+      });
+
       const empresasRuc = empresasRes.data || [];
-      const idsRuc = new Set(empresasRuc.map((e: any) => e.id));
+      const idsRuc = new Set<number>();
+      empresasRuc.forEach((e: any) => {
+        const cid = clientePorRuc.get(String(e.ruc || '').trim());
+        if (cid != null) idsRuc.add(cid);
+      });
 
       // --- PROPIOS: cilindros cuyo cliente_id (propietario) es una de estas empresas ---
       this.propiosPorEmpresa = new Map();
@@ -222,16 +238,20 @@ export class CilindrosProveedoresPage implements OnInit {
         }
       }
 
-      this.listaEmpresas = empresasRuc.map((e: any) => ({
-        id: e.id,
-        nombre: (e.nombre_razon_social || 'SIN NOMBRE').toUpperCase(),
-        ruc: e.num_documento || '-',
-        telefono: e.telefono || '',
-        email: e.email || '',
-        direccion: e.direccion || '',
-        cantidadPropios: (this.propiosPorEmpresa.get(e.id) || []).length,
-        cantidadPrestados: (this.prestadosPorEmpresa.get(e.id) || []).length
-      }));
+      this.listaEmpresas = empresasRuc.map((e: any) => {
+        const clienteId = clientePorRuc.get(String(e.ruc || '').trim()) ?? null;
+        return {
+          id: e.id,
+          clienteId,
+          nombre: (e.razon_social || 'SIN NOMBRE').toUpperCase(),
+          ruc: e.ruc || '-',
+          telefono: e.telefono || '',
+          email: e.email || '',
+          direccion: e.direccion || '',
+          cantidadPropios: clienteId != null ? (this.propiosPorEmpresa.get(clienteId) || []).length : 0,
+          cantidadPrestados: clienteId != null ? (this.prestadosPorEmpresa.get(clienteId) || []).length : 0
+        } as EmpresaConCilindros;
+      });
 
       this.aplicarFiltro();
     } catch (err) {
@@ -334,8 +354,9 @@ export class CilindrosProveedoresPage implements OnInit {
 
   verCilindrosDeEmpresa(empresa: EmpresaConCilindros) {
     this.empresaSeleccionada = empresa;
-    this.cilindrosPropiosDeEmpresa = this.propiosPorEmpresa.get(empresa.id) || [];
-    this.cilindrosPrestadosDeEmpresa = this.prestadosPorEmpresa.get(empresa.id) || [];
+    const cid = empresa.clienteId;
+    this.cilindrosPropiosDeEmpresa = cid != null ? (this.propiosPorEmpresa.get(cid) || []) : [];
+    this.cilindrosPrestadosDeEmpresa = cid != null ? (this.prestadosPorEmpresa.get(cid) || []) : [];
     this.modalAbierto = true;
   }
 

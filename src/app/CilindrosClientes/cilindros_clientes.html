@@ -130,6 +130,14 @@
               <ion-icon name="business-outline"></ion-icon>
               {{ c.estadoTexto }}
             </div>
+            <div class="cilindro-detalle-propietario"
+                 [ngClass]="c.propietarioId === clienteSeleccionado?.id ? 'prop-suyo' : 'prop-ajeno'">
+              <ion-icon name="person-outline"></ion-icon>
+              <ng-container *ngIf="c.propietarioId === clienteSeleccionado?.id; else deOtro">
+                Es suyo (propiedad del cliente)
+              </ng-container>
+              <ng-template #deOtro>Propiedad de: <strong>{{ c.propietario }}</strong></ng-template>
+            </div>
             <div class="cilindro-detalle-fecha" *ngIf="c.fechaMovimiento">
               <ion-icon name="time-outline"></ion-icon>
               Se lo llevó el {{ c.fechaMovimiento | date:'dd/MM/yyyy hh:mm a' }}
@@ -137,8 +145,7 @@
             <div class="cilindro-detalle-grid">
               <div class="dato"><span class="label">Marca</span><span class="valor">{{ c.marca || 'N/A' }}</span></div>
               <div class="dato"><span class="label">Año Fab.</span><span class="valor">{{ c.anioFabricacion || 'N/A' }}</span></div>
-              <div class="dato" *ngIf="c.tipoGas === 'ACETILENO'"><span class="label">Contenido</span><span class="valor">{{ c.contenido ? (c.contenido + ' kg') : 'N/A' }}</span></div>
-              <div class="dato" *ngIf="c.tipoGas !== 'ACETILENO'"><span class="label">Litros</span><span class="valor">{{ c.litros ? (c.litros + ' L') : 'N/A' }}</span></div>
+              <div class="dato"><span class="label">Capacidad</span><span class="valor highlight">{{ c.capacidad }}</span></div>
               <div class="dato"><span class="label">Color</span><span class="valor">{{ c.color || 'N/A' }}</span></div>
               <div class="dato"><span class="label">PH</span><span class="valor highlight">{{ c.ph || 'N/A' }}</span></div>
             </div>
@@ -172,8 +179,7 @@
               <div class="dato"><span class="label">Peso</span><span class="valor">{{ c.peso ? (c.peso + ' kg') : 'N/A' }}</span></div>
               <div class="dato"><span class="label">Diámetro</span><span class="valor">{{ c.anchoDiametro ? (c.anchoDiametro + ' cm') : 'N/A' }}</span></div>
               <div class="dato"><span class="label">Altura</span><span class="valor">{{ c.largoAltura ? (c.largoAltura + ' cm') : 'N/A' }}</span></div>
-              <div class="dato" *ngIf="c.tipoGas === 'ACETILENO'"><span class="label">Contenido</span><span class="valor">{{ c.contenido ? (c.contenido + ' kg') : 'N/A' }}</span></div>
-              <div class="dato" *ngIf="c.tipoGas !== 'ACETILENO'"><span class="label">Litros</span><span class="valor">{{ c.litros ? (c.litros + ' L') : 'N/A' }}</span></div>
+              <div class="dato"><span class="label">Capacidad</span><span class="valor highlight">{{ c.capacidad }}</span></div>
               <div class="dato"><span class="label">Color</span><span class="valor">{{ c.color || 'N/A' }}</span></div>
               <div class="dato"><span class="label">PH</span><span class="valor highlight">{{ c.ph || 'N/A' }}</span></div>
               <div class="dato"><span class="label">Procedencia</span><span class="valor">{{ c.procedencia || 'N/A' }}</span></div>

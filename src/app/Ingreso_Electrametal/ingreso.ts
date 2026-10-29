@@ -313,6 +313,58 @@ export class IngresoPage implements OnInit {
   // Variable para almacenar el cilindro encontrado y mostrarlo en pantalla
   cilindroEncontrado: any = null;
 
+  // Dueño del cilindro encontrado (tal como está registrado en el cilindro) y su tipo
+  duenoCilindro: any = null;
+  duenoTipo: '' | 'ELECTRAMETAL' | 'Proveedor' | 'Cliente' = '';
+
+  get duenoCilindroNombre(): string {
+    return (this.duenoCilindro?.nombre_razon_social || '').toUpperCase() || 'SIN DUEÑO ASIGNADO';
+  }
+
+  get duenoCilindroDocumento(): string {
+    const c = this.duenoCilindro;
+    return c?.num_documento ? `${c.tipo_documento || 'DOC'}: ${c.num_documento}` : '';
+  }
+
+  /**
+   * Toma el dueño registrado en el cilindro, decide si es ELECTRAMETAL, Proveedor o
+   * Cliente, y (si no se está editando un ingreso) deja Propiedad y la entidad ya elegidas.
+   */
+  private async aplicarDuenoDelCilindro(cilindro: any) {
+    const c = cilindro?.clientes;
+    this.duenoCilindro = (Array.isArray(c) ? c[0] : c) || null;
+    this.duenoTipo = '';
+    if (!this.duenoCilindro) return;
+
+    const doc = String(this.duenoCilindro.num_documento || '').trim();
+    let entidadId = this.duenoCilindro.id;
+
+    if (doc && doc === this.rucProveedor) {
+      this.duenoTipo = 'ELECTRAMETAL';
+    } else {
+      // Si su RUC está en la tabla de proveedores es Proveedor; si no, es Cliente
+      const { data } = await this.supabaseService.supabase.from('proveedores').select('*');
+      const proveedor = (data || []).find((p: any) =>
+        doc && String(p.ruc || p.num_documento || p.numero_documento || '').trim() === doc
+      );
+      if (proveedor) {
+        this.duenoTipo = 'Proveedor';
+        entidadId = proveedor.id;
+      } else {
+        this.duenoTipo = 'Cliente';
+      }
+    }
+
+    // Al editar un ingreso ya guardado no se cambia su propiedad
+    if (this.modoEdicion) return;
+
+    this.propiedad = this.duenoTipo;
+    await this.onPropiedadChange();
+    if (this.duenoTipo !== 'ELECTRAMETAL') {
+      this.entidadSeleccionadaId = entidadId;
+    }
+  }
+
   async buscarCilindroPorSerie() {
     const serieLimpia = normalizarSerie(this.serieActual);
     if (!serieLimpia) return;
@@ -395,6 +447,13 @@ export class IngresoPage implements OnInit {
           registrado: false
         };
 
+    if (cilindro) {
+      await this.aplicarDuenoDelCilindro(cilindro);
+    } else {
+      this.duenoCilindro = null;
+      this.duenoTipo = '';
+    }
+
     this.cdRef.detectChanges();
   }
 
@@ -414,7 +473,7 @@ export class IngresoPage implements OnInit {
 
       const { data } = await this.supabaseService.supabase
         .from('cilindros')
-        .select('*')
+        .select('*, clientes ( id, nombre_razon_social, tipo_documento, num_documento )')
         .ilike('numero_serie', this.escaparIlike(texto))
         .limit(1)
         .maybeSingle();
@@ -434,6 +493,28 @@ export class IngresoPage implements OnInit {
     return `${c.contenido} ${unidad}`.trim();
   }
 
+  /**
+   * Clase de color según el tipo de gas (sin depender de tildes ni mayúsculas).
+   */
+  obtenerClaseBadgeGas(tipoGas: string | null | undefined): string {
+    if (!tipoGas) return '';
+
+    const valor = tipoGas
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toUpperCase();
+
+    if (valor.includes('OXIGENO')) return 'badge-oxigeno';
+    if (valor.includes('ACETILENO')) return 'badge-acetileno';
+    if (valor.includes('ARGON')) return 'badge-argon';
+    if (valor.includes('NITROGENO')) return 'badge-nitrogeno';
+    if (valor.includes('DIOXIDO') || valor === 'CO2') return 'badge-co2';
+    if (valor.includes('MEZCLA')) return 'badge-mezcla';
+
+    return '';
+  }
+
   agregarCilindroALista() {
     if (!this.cilindroEncontrado) return;
 
@@ -449,7 +530,7 @@ export class IngresoPage implements OnInit {
     this.listaCilindros.push({
       numeroSerie: serie,
       tipoGas: this.cilindroEncontrado.tipo_gas,
-      capacidad: this.cilindroEncontrado.capacidad_texto || this.cilindroEncontrado.litros_texto || '',
+      capacidad: this.cilindroEncontrado.capacidad_texto || '',
       registrado: !!this.cilindroEncontrado.registrado,
       metodoIdentificacion: this.metodoIdentificacion,
       ia: this.trazaIAActual

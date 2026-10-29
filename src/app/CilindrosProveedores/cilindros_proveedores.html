@@ -20,18 +20,18 @@
 
   <p class="subtitulo">
     <ion-icon name="business-outline"></ion-icon>
-    Empresas registradas con RUC: los cilindros que tienen prestados ahora mismo.
+    Proveedores del registro: los cilindros que tienen prestados ahora mismo.
   </p>
 
   <div *ngIf="cargando" class="estado-vacio">
     <ion-spinner name="crescent" style="color: #00A859; width: 36px; height: 36px;"></ion-spinner>
-    <p>Cargando empresas...</p>
+    <p>Cargando proveedores...</p>
   </div>
 
   <div *ngIf="!cargando && listaEmpresas.length === 0" class="estado-vacio">
     <ion-icon name="business-outline"></ion-icon>
-    <h3>Sin empresas con RUC</h3>
-    <p>Aún no hay clientes registrados como Empresa (RUC).</p>
+    <h3>Sin proveedores</h3>
+    <p>Aún no hay proveedores en el registro de proveedores.</p>
   </div>
 
   <div *ngIf="!cargando && listaEmpresas.length > 0 && empresasFiltradas.length === 0" class="estado-vacio">

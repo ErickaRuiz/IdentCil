@@ -364,3 +364,16 @@
     color: #94a3b8;
   }
 }
+
+.cilindro-detalle-propietario {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+
+  &.prop-suyo  { background: #dcfce7; color: #166534; }
+  &.prop-ajeno { background: #fef3c7; color: #92400e; }
+}

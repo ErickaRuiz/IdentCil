@@ -79,7 +79,7 @@
           <div *ngFor="let cil of cilindrosVisibles(item)" class="cilindro-row">
             • Serie: <strong style="color: #0f172a;">{{ cil.numero_serie || cil.numeroSerie || cil.serie }}</strong> 
             <span *ngIf="cil.tipo_gas || cil.tipoGas"> | {{ cil.tipo_gas || cil.tipoGas }}</span>
-            <span *ngIf="cil.capacidad"> ({{ cil.capacidad }})</span>
+            <span *ngIf="capacidadDe(cil)"> | Capacidad: {{ capacidadDe(cil) }}</span>
             <span *ngIf="cil.estado_cilindro || cil.estado"> - {{ cil.estado_cilindro || cil.estado }}</span>
           </div>
         </div>
@@ -175,8 +175,8 @@
             <div class="qr-info">
               <span class="qr-etiqueta">Serie</span>
               <strong class="qr-serie">{{ serieDe(cil) }}</strong>
-              <span class="qr-gas" *ngIf="cil.tipo_gas || cil.tipoGas || cil.capacidad || cil.estado_cilindro || cil.estado">
-                {{ cil.tipo_gas || cil.tipoGas }}<span *ngIf="cil.capacidad"> ({{ cil.capacidad }})</span><span *ngIf="cil.estado_cilindro || cil.estado"> - {{ cil.estado_cilindro || cil.estado }}</span>
+              <span class="qr-gas" *ngIf="cil.tipo_gas || cil.tipoGas || capacidadDe(cil) || cil.estado_cilindro || cil.estado">
+                {{ cil.tipo_gas || cil.tipoGas }}<span *ngIf="capacidadDe(cil)"> | Capacidad: {{ capacidadDe(cil) }}</span><span *ngIf="cil.estado_cilindro || cil.estado"> - {{ cil.estado_cilindro || cil.estado }}</span>
               </span>
               <span class="qr-etiqueta">Propietario</span>
               <strong class="qr-propietario">{{ propietarioDe(cil) }}</strong>

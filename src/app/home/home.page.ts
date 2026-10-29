@@ -35,7 +35,7 @@ import {
   flaskOutline,
   chevronForwardOutline,
   cubeOutline,
-  timeOutline, storefrontOutline, swapHorizontalOutline, notificationsOutline, logoWhatsapp, mailOutline } from 'ionicons/icons';
+  timeOutline, storefrontOutline, swapHorizontalOutline, notificationsOutline, logoWhatsapp, mailOutline, cartOutline } from 'ionicons/icons';
 import { BarcodeScanner } from '@capacitor-mlkit/barcode-scanning';
 import { MENSAJE_ESCANER_DESCARGANDO, prepararEscanerQR } from '../services/escaner-qr';
 import { SupabaseService } from '../services/supabase';
@@ -123,7 +123,7 @@ export class HomePage implements OnInit, OnDestroy {
     private toastController: ToastController,
     private cdr: ChangeDetectorRef
   ) {
-    addIcons({logOutOutline,barcodeOutline,searchOutline,closeCircle,scanOutline,helpCircle,chevronForwardOutline,flaskOutline,checkmarkCircle,alertCircle,cubeOutline,businessOutline,arrowDownCircleOutline,exitOutline,arrowUpCircleOutline,storefrontOutline,peopleOutline,timeOutline,documentTextOutline,locationOutline,swapHorizontalOutline,notificationsOutline,logoWhatsapp,mailOutline});
+    addIcons({logOutOutline,barcodeOutline,searchOutline,closeCircle,scanOutline,helpCircle,chevronForwardOutline,flaskOutline,checkmarkCircle,alertCircle,cubeOutline,businessOutline,arrowDownCircleOutline,exitOutline,arrowUpCircleOutline,storefrontOutline,peopleOutline,timeOutline,documentTextOutline,locationOutline,swapHorizontalOutline,notificationsOutline,logoWhatsapp,mailOutline,cartOutline});
   }
 
   async ngOnInit() {

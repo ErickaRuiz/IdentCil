@@ -125,6 +125,11 @@ export const routes: Routes = [
   path: 'registro-proveedores/:id',
   canActivate: [sesionGuard],
   loadComponent: () => import('./Registro_Proveedores/registro_proveedor').then(m => m.RegistroProveedorPage)
+},
+{
+  path: 'ventas-cilindros',
+  canActivate: [sesionGuard],
+  loadComponent: () => import('./Venta_Cilindros/venta_cilindros').then(m => m.VentaCilindrosPage)
 }
 
 ];

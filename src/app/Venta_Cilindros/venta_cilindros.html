@@ -1,0 +1,309 @@
+<ion-header class="ion-no-border">
+    <ion-toolbar class="custom-toolbar">
+        <ion-buttons slot="start">
+            <ion-button (click)="regresar()" class="btn-back">
+                <ion-icon name="arrow-back-outline" slot="icon-only"></ion-icon>
+            </ion-button>
+        </ion-buttons>
+        <ion-title class="brand-title">VENTAS DE CILINDROS</ion-title>
+    </ion-toolbar>
+
+    <ion-toolbar class="custom-toolbar">
+        <ion-searchbar
+            [placeholder]="vista === 'vender' ? 'Buscar por Serie, Gas o Propietario...' : 'Buscar por Serie, Gas o Comprador...'"
+            [debounce]="150" [(ngModel)]="filtro" (ionInput)="filtrarCilindros($event)">
+        </ion-searchbar>
+    </ion-toolbar>
+</ion-header>
+
+<ion-content class="main-content ion-padding">
+
+    <!-- Pestañas -->
+    <div class="tabs">
+        <button type="button" class="tab" [class.activo]="vista === 'vender'" (click)="cambiarVista('vender')">
+            <ion-icon name="cart-outline"></ion-icon> Vender
+        </button>
+        <button type="button" class="tab" [class.activo]="vista === 'historial'" (click)="cambiarVista('historial')">
+            <ion-icon name="time-outline"></ion-icon> Historial de ventas
+        </button>
+    </div>
+
+    <!-- ===== VISTA: VENDER ===== -->
+    <ng-container *ngIf="vista === 'vender'">
+        <p class="subtitulo">
+            <ion-icon name="cart-outline"></ion-icon>
+            Solo se muestran los cilindros de propiedad de ELECTRAMETAL. Elige al comprador y los cilindros vendidos. Al
+            vender, el cilindro cambia de propietario y deja de figurar en el registro de ELECTRAMETAL.
+        </p>
+
+        <!-- Aviso de la última venta: ver y descargar comprobante -->
+        <div class="venta-banner" *ngIf="ultimaVenta">
+            <ion-icon name="receipt-outline"></ion-icon>
+            <div class="venta-banner-texto">
+                <strong>Venta registrada</strong>
+                <span>{{ ultimaVenta.codigo }} · {{ ultimaVenta.items.length }} cilindro{{ ultimaVenta.items.length ===
+                    1 ? '' : 's' }}</span>
+            </div>
+            <button type="button" class="btn-ver" (click)="abrirComprobante()">
+                <ion-icon name="eye-outline"></ion-icon> Ver comprobante
+            </button>
+            <button type="button" class="btn-x" (click)="cerrarAvisoVenta()" aria-label="Cerrar aviso">
+                <ion-icon name="close-outline"></ion-icon>
+            </button>
+        </div>
+
+        <!-- Comprador -->
+        <div class="comprador-card" (click)="abrirModalComprador()">
+            <div class="comprador-icon"><ion-icon name="person-outline"></ion-icon></div>
+            <div class="comprador-info">
+                <span class="comprador-label">Cliente comprador</span>
+                <ng-container *ngIf="comprador; else sinComprador">
+                    <h4>{{ comprador.nombre }}</h4>
+                    <span class="comprador-doc">{{ comprador.tipoDocumento }}: {{ comprador.numDocumento }}</span>
+                </ng-container>
+                <ng-template #sinComprador>
+                    <h4 class="placeholder">Toca para elegir un cliente</h4>
+                </ng-template>
+            </div>
+            <ion-icon name="chevron-forward-outline" class="chevron"></ion-icon>
+        </div>
+
+        <!-- Cargando -->
+        <div *ngIf="cargando && todos.length === 0" class="estado-vacio">
+            <ion-spinner name="crescent" style="color: #00A859; width: 36px; height: 36px;"></ion-spinner>
+            <p>Cargando cilindros...</p>
+        </div>
+
+        <!-- Sin resultados -->
+        <div *ngIf="!cargando && cilindrosFiltrados.length === 0" class="estado-vacio">
+            <ion-icon name="cube-outline"></ion-icon>
+            <h3>Sin cilindros</h3>
+            <p>No hay cilindros de ELECTRAMETAL disponibles para vender con este filtro.</p>
+        </div>
+
+        <!-- Lista (mismo diseño que el listado de cilindros) -->
+        <div class="list-container" *ngIf="cilindrosFiltrados.length > 0">
+            <div class="cylinder-card" *ngFor="let c of cilindrosFiltrados" [class.seleccionado]="c.seleccionado"
+                [class.bloqueado]="c.prestado" [class.sin-comprador]="!comprador" (click)="alternar(c)">
+
+                <ion-icon class="check" [name]="c.seleccionado ? 'checkmark-circle' : 'ellipse-outline'"></ion-icon>
+
+                <div class="card-info">
+                    <div class="row-badges">
+                        <span class="badge serie">{{ c.numeroSerie }}</span>
+                        <span class="badge gas" [ngClass]="obtenerClaseGas(c.tipoGas)">
+                            <ion-icon name="flask-outline"></ion-icon> {{ c.tipoGas }}
+                        </span>
+                        <span class="badge capacidad">Capacidad: {{ c.capacidad }}</span>
+                    </div>
+
+                    <div class="row-ph" *ngIf="c.phInfo">
+                        <span class="badge ph" [ngClass]="'ph-' + c.phInfo.estado">
+                            <ion-icon
+                                [name]="c.phInfo.estado === 'vigente' ? 'checkmark-circle-outline' : 'alert-circle-outline'"></ion-icon>
+                            {{ c.phInfo.texto }}
+                        </span>
+                    </div>
+
+                    <div class="row-client">
+                        <span class="client-name">{{ c.propietario | uppercase }}</span>
+                    </div>
+                    <div class="row-doc">
+                        <span>{{ c.propietarioDocTipo }}: {{ c.propietarioDocNum }}</span>
+                    </div>
+
+                    <div class="row-ubic" [class.fuera]="c.prestado">
+                        <ion-icon name="location-outline"></ion-icon> {{ c.ubicacion }}
+                    </div>
+                    <div class="aviso-prestado" *ngIf="c.prestado">
+                        <ion-icon name="alert-circle-outline"></ion-icon> Prestado: recójalo antes de venderlo
+                    </div>
+
+                    <!-- Precio de venta (sale en el comprobante) -->
+                    <div class="row-precio" *ngIf="c.seleccionado" (click)="$event.stopPropagation()">
+                        <label>Precio S/</label>
+                        <input type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"
+                            [(ngModel)]="c.precio" />
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </ng-container>
+
+    <!-- ===== VISTA: HISTORIAL DE VENTAS ===== -->
+    <ng-container *ngIf="vista === 'historial'">
+
+        <div class="contador-ventas" *ngIf="historial.length > 0">
+            <div class="contador-icono"><ion-icon name="cash-outline"></ion-icon></div>
+            <div class="contador-texto">
+                <strong>{{ ventasFiltradas.length }}</strong>
+                <span> cilindro{{ ventasFiltradas.length === 1 ? '' : 's' }} vendido{{ ventasFiltradas.length === 1 ? ''
+                    : 's' }}</span>
+                <div class="contador-total">Total: <strong>S/ {{ totalHistorial | number:'1.2-2' }}</strong></div>
+            </div>
+        </div>
+
+        <div class="estado-vacio" *ngIf="errorHistorial">
+            <ion-icon name="alert-circle-outline"></ion-icon>
+            <p>{{ errorHistorial }}</p>
+        </div>
+
+        <div class="estado-vacio" *ngIf="!errorHistorial && ventasFiltradas.length === 0">
+            <ion-icon name="receipt-outline"></ion-icon>
+            <h3>Sin ventas registradas</h3>
+            <p>Aquí aparecerán los cilindros vendidos.</p>
+        </div>
+
+        <div class="list-container" *ngIf="ventasFiltradas.length > 0">
+            <div class="cylinder-card venta-card" *ngFor="let v of ventasFiltradas">
+                <div class="card-info">
+                    <div class="row-badges">
+                        <span class="badge serie">{{ v.serie }}</span>
+                        <span class="badge gas" [ngClass]="obtenerClaseGas(v.gas)">
+                            <ion-icon name="flask-outline"></ion-icon> {{ v.gas }}
+                        </span>
+                        <span class="badge capacidad">Capacidad: {{ v.capacidad }}</span>
+                    </div>
+
+                    <div class="row-client">
+                        <span class="client-name">{{ v.comprador | uppercase }}</span>
+                    </div>
+                    <div class="row-doc"><span>{{ v.compradorDoc }}</span></div>
+
+                    <div class="row-fecha">
+                        <ion-icon name="time-outline"></ion-icon>
+                        <ng-container *ngIf="v.fecha; else sinFecha">
+                            {{ v.fecha | date:'dd/MM/yyyy' }} · {{ v.fecha | date:'hh:mm a' }}
+                        </ng-container>
+                        <ng-template #sinFecha>Sin fecha</ng-template>
+                    </div>
+                </div>
+
+                <div class="venta-lado">
+                    <div class="venta-precio" [class.sin-precio]="v.precio === null">
+                        {{ v.precio !== null ? ('S/ ' + (v.precio | number:'1.2-2')) : 'Sin precio' }}
+                    </div>
+                    <button type="button" class="btn-comprobante" (click)="verDesdeHistorial(v)">
+                        <ion-icon name="eye-outline"></ion-icon> Ver
+                    </button>
+                </div>
+            </div>
+        </div>
+
+    </ng-container>
+
+</ion-content>
+
+<ion-footer class="ion-no-border" *ngIf="vista === 'vender'">
+    <div class="barra-venta">
+        <div class="resumen">
+            <div><strong>{{ seleccionados.length }}</strong> seleccionado{{ seleccionados.length === 1 ? '' : 's' }}
+            </div>
+            <div class="resumen-total">Total: <strong>S/ {{ totalSeleccionado | number:'1.2-2' }}</strong></div>
+        </div>
+        <button type="button" class="btn-vender" (click)="registrarVenta()"
+            [disabled]="vendiendo || !comprador || seleccionados.length === 0">
+            <ion-spinner *ngIf="vendiendo" name="crescent"></ion-spinner>
+            <ng-container *ngIf="!vendiendo"><ion-icon name="cart-outline"></ion-icon> Registrar venta</ng-container>
+        </button>
+    </div>
+</ion-footer>
+
+<!-- MODAL: vista previa del comprobante de venta -->
+<ion-modal [isOpen]="modalComprobanteAbierto" (didDismiss)="cerrarComprobante()">
+    <ng-template>
+        <ion-header class="ion-no-border">
+            <ion-toolbar class="custom-toolbar">
+                <ion-title class="brand-title">COMPROBANTE DE VENTA</ion-title>
+                <ion-buttons slot="end">
+                    <ion-button color="danger" (click)="cerrarComprobante()">Cerrar</ion-button>
+                </ion-buttons>
+            </ion-toolbar>
+        </ion-header>
+
+        <ion-content class="main-content">
+            <div class="comprobante" *ngIf="ventaVista as v">
+                <div class="comp-head">
+                    <img src="assets/icon/logo_ele.png" alt="Logo ELECTRAMETAL" class="comp-logo" />
+                    <div class="comp-empresa">
+                        <strong>ELECTRAMETAL NORPERÚ S.A.C.</strong>
+                        <span>Comprobante de venta</span>
+                    </div>
+                </div>
+
+                <div class="comp-meta">
+                    <div><span>Vendido por</span><strong>{{ v.vendedor || 'No registrado' }}</strong></div>
+                    <div><span>N° de venta</span><strong>{{ v.codigo }}</strong></div>
+                    <div><span>Fecha</span><strong>{{ v.fecha | date:'dd/MM/yyyy hh:mm a' }}</strong></div>
+                    <div><span>Cliente</span><strong>{{ v.compradorNombre }}</strong></div>
+                    <div><span>Documento</span><strong>{{ v.compradorDoc }}</strong></div>
+
+                </div>
+
+                <div class="comp-tabla">
+                    <div class="comp-fila comp-cab">
+                        <span>Cilindro</span><span class="der">Precio</span>
+                    </div>
+                    <div class="comp-fila" *ngFor="let it of v.items; let i = index">
+                        <span>
+                            <strong>{{ i + 1 }}. {{ it.serie }}</strong>
+                            <small>{{ it.gas }} · Capacidad: {{ it.capacidad }}</small>
+                        </span>
+                        <span class="der">{{ it.precio != null ? ('S/ ' + (it.precio | number:'1.2-2')) : '-' }}</span>
+                    </div>
+                    <div class="comp-fila comp-total">
+                        <span>TOTAL ({{ v.items.length }})</span>
+                        <span class="der">S/ {{ v.total | number:'1.2-2' }}</span>
+                    </div>
+                </div>
+            </div>
+        </ion-content>
+
+        <ion-footer class="ion-no-border">
+            <div class="barra-venta">
+                <button type="button" class="btn-vender btn-imprimir" style="flex: 1;" (click)="imprimirComprobante()">
+                    <ion-icon name="print-outline"></ion-icon> Imprimir
+                </button>
+                <button type="button" class="btn-vender" style="flex: 1;" (click)="descargarComprobante()">
+                    <ion-icon name="download-outline"></ion-icon> Descargar PDF
+                </button>
+            </div>
+        </ion-footer>
+    </ng-template>
+</ion-modal>
+
+<!-- MODAL: elegir comprador -->
+<ion-modal [isOpen]="modalCompradorAbierto" (didDismiss)="cerrarModalComprador()" [initialBreakpoint]="0.9"
+    [breakpoints]="[0, 0.9, 0.95]">
+    <ng-template>
+        <ion-header class="ion-no-border">
+            <ion-toolbar class="custom-toolbar">
+                <ion-title class="brand-title">CLIENTE COMPRADOR</ion-title>
+                <ion-buttons slot="end">
+                    <ion-button color="danger" (click)="cerrarModalComprador()">Cerrar</ion-button>
+                </ion-buttons>
+            </ion-toolbar>
+            <ion-toolbar class="custom-toolbar">
+                <ion-searchbar placeholder="Buscar por nombre o documento..." [(ngModel)]="filtroComprador"
+                    (ionInput)="filtrarCompradores($event)" [debounce]="150">
+                </ion-searchbar>
+            </ion-toolbar>
+        </ion-header>
+
+        <ion-content class="main-content">
+            <div style="padding: 12px;">
+                <div class="comprador-fila" *ngFor="let cli of compradoresFiltrados" (click)="elegirComprador(cli)">
+                    <div>
+                        <strong>{{ cli.nombre }}</strong>
+                        <span>{{ cli.tipoDocumento }}: {{ cli.numDocumento }}</span>
+                    </div>
+                    <ion-icon name="chevron-forward-outline"></ion-icon>
+                </div>
+                <div *ngIf="compradoresFiltrados.length === 0" class="estado-vacio">
+                    <p>No hay clientes que coincidan.</p>
+                </div>
+            </div>
+        </ion-content>
+    </ng-template>
+</ion-modal>

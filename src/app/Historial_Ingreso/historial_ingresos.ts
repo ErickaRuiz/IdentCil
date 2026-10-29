@@ -231,6 +231,59 @@ export class HistorialIngresosPage {
     return this.visiblesPorId.get(item?.id) || [];
   }
 
+  // Capacidad de cada serie según el Registro de Cilindros (clave: serie normalizada)
+  private capacidadPorSerie: { [serie: string]: string } = {};
+
+  /** Capacidad del cilindro tal como está en el Registro de Cilindros ('' si no tiene). */
+  capacidadDe(cil: any): string {
+    return this.capacidadPorSerie[normalizarSerie(this.serieDe(cil))] || '';
+  }
+
+  // La serie puede estar en el registro con otras mayúsculas/minúsculas: se prueban las variantes
+  private variantesDeSerie(series: string[]): string[] {
+    const todas = new Set<string>();
+    series.forEach(s => {
+      todas.add(s);
+      todas.add(s.toUpperCase());
+      todas.add(s.toLowerCase());
+    });
+    return Array.from(todas);
+  }
+
+  // Trae del Registro de Cilindros la capacidad de todos los cilindros que se muestran
+  private async cargarCapacidades() {
+    const series = new Set<string>();
+    this.listaIngresos.forEach((item: any) =>
+      this.cilindrosVisibles(item).forEach(c => {
+        const serie = this.serieDe(c);
+        if (serie) series.add(serie);
+      })
+    );
+
+    const mapa: { [serie: string]: string } = {};
+    if (series.size > 0) {
+      try {
+        const { data, error } = await this.supabaseService.supabase
+          .from('cilindros')
+          .select('numero_serie, tipo_gas, contenido, unidad_medida')
+          .in('numero_serie', this.variantesDeSerie(Array.from(series)));
+
+        if (error) {
+          console.error('Error al consultar la capacidad de los cilindros:', error);
+        } else {
+          (data || []).forEach((fila: any) => {
+            const texto = this.textoCapacidad(fila);
+            if (texto) mapa[normalizarSerie(fila.numero_serie)] = texto;
+          });
+        }
+      } catch (err) {
+        console.error('Error inesperado al consultar la capacidad:', err);
+      }
+    }
+
+    this.capacidadPorSerie = mapa;
+  }
+
   async cargarHistorial() {
     this.cargando = true;
     this.cdRef.detectChanges();
@@ -272,6 +325,7 @@ export class HistorialIngresosPage {
       }
 
       this.recalcularVisibles();
+      await this.cargarCapacidades();
       this.aplicarFiltro();
     } catch (err) {
       console.error('Error inesperado:', err);
@@ -376,11 +430,11 @@ export class HistorialIngresosPage {
   // ===================== CÓDIGO DE BARRAS DE CADA CILINDRO =====================
 
   /**
-   * Genera la etiqueta del cilindro como imagen: el propietario arriba y, debajo, el código de
-   * barras (CODE128) con el número de serie. El código codifica solo la serie. La misma imagen
-   * se usa en la vista previa y al imprimir.
+   * Genera la etiqueta del cilindro como imagen: el propietario y la capacidad arriba y, debajo,
+   * el código de barras (CODE128) con el número de serie. El código codifica solo la serie. La
+   * misma imagen se usa en la vista previa y al imprimir.
    */
-  private crearEtiqueta(serie: string, propietario: string): string {
+  private crearEtiqueta(serie: string, propietario: string, capacidad: string = ''): string {
     const codigo = document.createElement('canvas');
     JsBarcode(codigo, serie, {
       format: 'CODE128',
@@ -394,20 +448,24 @@ export class HistorialIngresosPage {
     });
 
     const nombre = (propietario || '').trim();
-    if (!nombre) return codigo.toDataURL('image/png');
+    const cap = (capacidad || '').trim();
+    if (!nombre && !cap) return codigo.toDataURL('image/png');
 
     const ancho = Math.max(codigo.width, 380);
     const fuente = 'bold 24px Arial, sans-serif';
+    const fuenteCapacidad = 'bold 22px Arial, sans-serif';
     const altoLinea = 28;
 
     const medidor = document.createElement('canvas').getContext('2d')!;
     medidor.font = fuente;
-    const lineas = this.partirTexto(medidor, nombre, ancho - 20);
+    const lineas = nombre ? this.partirTexto(medidor, nombre, ancho - 20) : [];
 
-    const altoNombre = lineas.length * altoLinea + 10;
+    const altoNombre = lineas.length * altoLinea;
+    const altoCapacidad = cap ? altoLinea : 0;
+    const altoTexto = altoNombre + altoCapacidad + 10;
     const etiqueta = document.createElement('canvas');
     etiqueta.width = ancho;
-    etiqueta.height = altoNombre + codigo.height;
+    etiqueta.height = altoTexto + codigo.height;
     const ctx = etiqueta.getContext('2d')!;
 
     ctx.fillStyle = '#ffffff';
@@ -419,7 +477,12 @@ export class HistorialIngresosPage {
     ctx.font = fuente;
     lineas.forEach((linea, i) => ctx.fillText(linea, ancho / 2, 8 + i * altoLinea));
 
-    ctx.drawImage(codigo, (ancho - codigo.width) / 2, altoNombre);
+    if (cap) {
+      ctx.font = fuenteCapacidad;
+      ctx.fillText(`Capacidad: ${cap}`, ancho / 2, 8 + altoNombre);
+    }
+
+    ctx.drawImage(codigo, (ancho - codigo.width) / 2, altoTexto);
     return etiqueta.toDataURL('image/png');
   }
 
@@ -525,6 +588,15 @@ export class HistorialIngresosPage {
     });
   }
 
+  // Capacidad tal como se registra en Registro de Cilindros:
+  // acetileno -> contenido en kg; demás gases -> contenido con su unidad (M3 / KG).
+  private textoCapacidad(c: any): string {
+    if (!c?.contenido) return '';
+    const esAcetileno = String(c.tipo_gas || '').toUpperCase() === 'ACETILENO';
+    const unidad = esAcetileno ? 'kg' : (c.unidad_medida || '');
+    return `${c.contenido} ${unidad}`.trim();
+  }
+
   // Serie tal como viene en el registro de ingreso
   serieDe(cil: any): string {
     return String(cil?.numero_serie || cil?.numeroSerie || cil?.serie || '').trim();
@@ -553,12 +625,12 @@ export class HistorialIngresosPage {
     if (series.length === 0) return;
 
     // 1) Propietario registrado en cada cilindro
-    const registrados = new Map<string, { serie: string; nombre: string; documento: string }>();
+    const registrados = new Map<string, { serie: string; nombre: string; documento: string; capacidad: string }>();
     try {
       const { data, error } = await this.supabaseService.supabase
         .from('cilindros')
-        .select('numero_serie, clientes ( nombre_razon_social, tipo_documento, num_documento )')
-        .in('numero_serie', series);
+        .select('numero_serie, tipo_gas, contenido, unidad_medida, clientes ( nombre_razon_social, tipo_documento, num_documento )')
+        .in('numero_serie', this.variantesDeSerie(series));
 
       if (error) {
         console.error('Error al consultar propietarios de los cilindros:', error);
@@ -568,7 +640,8 @@ export class HistorialIngresosPage {
           registrados.set(normalizarSerie(fila.numero_serie), {
             serie: String(fila.numero_serie).trim(),
             nombre: (cli?.nombre_razon_social || '').toUpperCase(),
-            documento: cli?.num_documento ? `${cli.tipo_documento || 'DOC'}: ${cli.num_documento}` : ''
+            documento: cli?.num_documento ? `${cli.tipo_documento || 'DOC'}: ${cli.num_documento}` : '',
+            capacidad: this.textoCapacidad(fila)
           });
         });
       }
@@ -585,7 +658,11 @@ export class HistorialIngresosPage {
       if (reg) propietarios[serie] = { nombre: reg.nombre, documento: reg.documento };
 
       try {
-        codigos[serie] = this.crearEtiqueta(reg?.serie || serie, reg?.nombre || '');
+        codigos[serie] = this.crearEtiqueta(
+          reg?.serie || serie,
+          reg?.nombre || '',
+          reg?.capacidad || ''
+        );
       } catch (err) {
         console.error('No se pudo generar el código de barras de la serie', serie, err);
       }
