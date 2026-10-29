@@ -20,8 +20,10 @@ import {
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import { jsPDF } from 'jspdf';
+import * as pdfjsLib from 'pdfjs-dist';
 import {
   downloadOutline,
+  eyeOutline,
   arrowBackOutline,
   documentTextOutline,
   timeOutline,
@@ -33,6 +35,10 @@ import {
 
 import { SupabaseService } from '../services/supabase';
 import { normalizarSerie } from '../services/cilindro-estado';
+import { ExportadorArchivosService } from '../services/exportador-archivos';
+
+// Worker de pdf.js (se copia a src/assets/pdf.worker.min.js)
+(pdfjsLib as any).GlobalWorkerOptions.workerSrc = new URL('assets/pdf.worker.min.js', document.baseURI).toString();
 
 @Component({
   selector: 'app-historial-salidas',
@@ -74,6 +80,13 @@ export class HistorialSalidasPage {
   // todavía no se han recogido desde esta salida).
   visiblesPorId: Map<any, any[]> = new Map();
 
+  // --- Vista previa del comprobante PDF ---
+  modalPreviewAbierto: boolean = false;
+  cargandoPreview: boolean = false;
+  paginasPreview: string[] = [];
+  private docPreview: jsPDF | null = null;
+  private numeroPreview: string = '';
+
   // --- Detalle / Modal ---
   modalDetalleAbierto: boolean = false;
   itemSeleccionado: any = null;
@@ -93,9 +106,10 @@ export class HistorialSalidasPage {
     private alertController: AlertController,
     private toastCtrl: ToastController,
     private cdRef: ChangeDetectorRef,
-    private router: Router
+    private router: Router,
+    private exportador: ExportadorArchivosService
   ) {
-    addIcons({ downloadOutline, arrowBackOutline, documentTextOutline, timeOutline, createOutline, trashOutline, addCircleOutline, checkmarkDoneOutline });
+    addIcons({ downloadOutline, eyeOutline, arrowBackOutline, documentTextOutline, timeOutline, createOutline, trashOutline, addCircleOutline, checkmarkDoneOutline });
   }
 
   ionViewWillEnter() {
@@ -208,7 +222,7 @@ export class HistorialSalidasPage {
     return this.visiblesPorId.get(item?.id) || [];
   }
 
-    async cargarHistorial() {
+  async cargarHistorial() {
     this.cargando = true;
     this.cdRef.detectChanges();
 
@@ -266,7 +280,8 @@ export class HistorialSalidasPage {
         console.error('Error al obtener salidas:', error);
         this.listaSalidas = [];
       } else {
-        const todas = data || [];
+        const todas = await this.actualizarDatosCilindros(data || []);
+
         this.recalcularVisibles(todas);
         // Solo se muestran las salidas que aún tienen al menos un cilindro
         // pendiente de recojo; las que ya volvieron por completo dejan de
@@ -468,7 +483,74 @@ export class HistorialSalidasPage {
   async descargarComprobante(item: any, event?: Event) {
     event?.stopPropagation();
     if (!item) return;
+    const { doc, numero } = await this.construirComprobante(item);
+    await this.exportador.exportarPdf(doc, `comprobante_entrega_${numero}`);
+  }
 
+  // Muestra el comprobante tal como saldrá en el PDF, antes de descargarlo
+  async verComprobante(item: any, event?: Event) {
+    event?.stopPropagation();
+    if (!item) return;
+
+    this.paginasPreview = [];
+    this.docPreview = null;
+    this.cargandoPreview = true;
+    this.modalPreviewAbierto = true;
+    this.cdRef.detectChanges();
+
+    try {
+      const { doc, numero } = await this.construirComprobante(item);
+      this.docPreview = doc;
+      this.numeroPreview = numero;
+      this.paginasPreview = await this.renderizarPaginas(doc);
+    } catch (e) {
+      console.error('Error al generar la vista previa', e);
+      const toast = await this.toastCtrl.create({
+        message: 'No se pudo generar la vista previa: ' + ((e as any)?.message || e),
+        duration: 8000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.cargandoPreview = false;
+      this.cdRef.detectChanges();
+    }
+  }
+
+  async descargarDesdePreview() {
+    if (!this.docPreview) return;
+    await this.exportador.exportarPdf(this.docPreview, `comprobante_entrega_${this.numeroPreview}`);
+  }
+
+  cerrarPreview() {
+    this.modalPreviewAbierto = false;
+    this.paginasPreview = [];
+    this.docPreview = null;
+  }
+
+  // Convierte cada página del PDF en una imagen para mostrarla en pantalla
+  private async renderizarPaginas(doc: jsPDF): Promise<string[]> {
+    const data = new Uint8Array(doc.output('arraybuffer'));
+    const pdf = await (pdfjsLib as any).getDocument({ data }).promise;
+    const imagenes: string[] = [];
+
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const pagina = await pdf.getPage(i);
+      const viewport = pagina.getViewport({ scale: 2 });
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await pagina.render({ canvasContext: ctx, viewport }).promise;
+      imagenes.push(canvas.toDataURL('image/jpeg', 0.85));
+    }
+    return imagenes;
+  }
+
+  // Arma el PDF del comprobante (sin descargarlo)
+  private async construirComprobante(item: any): Promise<{ doc: jsPDF; numero: string }> {
     // Logo de la empresa (si no se puede cargar, el comprobante sale igual sin logo)
     const logo = await this.cargarLogo();
     const guardado = (Array.isArray(item.cilindros_egresados) ? item.cilindros_egresados : []).find((c: any) => c?.registrado_por)?.registrado_por;
@@ -590,7 +672,7 @@ export class HistorialSalidasPage {
       doc.text(String(i + 1), M + 2, y);
       doc.text(String(c?.numero_serie || '-'), M + 12, y);
       doc.text(String(c?.tipo_gas || '-').toUpperCase(), M + 46, y);
-      doc.text(String(c?.capacidad || '-'), M + 90, y);
+      doc.text(this.obtenerCapacidadCilindro(c), M + 90, y);
       doc.text(estadoTxt, M + 124, y);
       y += 6;
     });
@@ -598,8 +680,14 @@ export class HistorialSalidasPage {
 
     // --- Resumen: unidades por tipo de gas y capacidad ---
     const resumen = new Map<string, number>();
+
     cilindros.forEach((c: any) => {
-      const clave = `${String(c?.tipo_gas || 'SIN GAS').toUpperCase()} · ${c?.capacidad || 'sin capacidad'} · ${estadoTxt}`;
+      const capacidad = this.obtenerCapacidadCilindro(c);
+
+      const clave =
+        `${String(c?.tipo_gas || 'SIN GAS').toUpperCase()} · ` +
+        `${capacidad} · ${estadoTxt}`;
+
       resumen.set(clave, (resumen.get(clave) || 0) + 1);
     });
 
@@ -648,7 +736,7 @@ export class HistorialSalidasPage {
     doc.text(usuario, M + 42, y, { align: 'center' });
     doc.text('Nombre, DNI y firma', ANCHO - M - 42, y, { align: 'center' });
 
-    doc.save(`comprobante_entrega_${numero}.pdf`);
+    return { doc, numero };
   }
 
   // Carga el logo de la empresa como imagen para el PDF
@@ -786,4 +874,96 @@ export class HistorialSalidasPage {
   regresar() {
     this.navCtrl.back();
   }
+
+  private async actualizarDatosCilindros(
+    salidas: any[]
+  ): Promise<any[]> {
+    const series = new Set<string>();
+
+    for (const salida of salidas) {
+      const cilindros = Array.isArray(salida?.cilindros_egresados)
+        ? salida.cilindros_egresados
+        : [];
+
+      for (const cil of cilindros) {
+        if (cil?.numero_serie) {
+          series.add(String(cil.numero_serie).trim());
+        }
+      }
+    }
+
+    if (series.size === 0) {
+      return salidas;
+    }
+
+    const { data, error } = await this.supabaseService.supabase
+      .from('cilindros')
+      .select('numero_serie, contenido, unidad_medida')
+      .in('numero_serie', Array.from(series));
+
+    if (error) {
+      console.error(
+        'Error al actualizar los datos de los cilindros:',
+        error
+      );
+
+      return salidas;
+    }
+
+    const normalizarSerie = (serie: any): string =>
+      String(serie ?? '').trim().toUpperCase();
+
+    const mapa = new Map<string, any>();
+
+    (data || []).forEach((cil: any) => {
+      mapa.set(normalizarSerie(cil.numero_serie), cil);
+    });
+
+    return salidas.map((salida: any) => ({
+      ...salida,
+
+      cilindros_egresados: (
+        Array.isArray(salida.cilindros_egresados)
+          ? salida.cilindros_egresados
+          : []
+      ).map((cil: any) => {
+        const actual = mapa.get(
+          normalizarSerie(cil.numero_serie)
+        );
+
+        if (!actual) {
+          return cil;
+        }
+
+        return {
+          ...cil,
+          contenido: actual.contenido,
+          unidad_medida: actual.unidad_medida
+        };
+      })
+    }));
+  }
+
+  /**
+   * Devuelve el contenido y la unidad registrados.
+   * Si no hay contenido, no muestra nada.
+   * No inventa unidades ni valores predeterminados.
+   */
+  obtenerCapacidadCilindro(cil: any): string {
+    if (
+      !cil ||
+      cil.contenido === null ||
+      cil.contenido === undefined ||
+      String(cil.contenido).trim() === ''
+    ) {
+      return 'N/A';
+    }
+
+    const contenido = String(cil.contenido).trim();
+    const unidad = String(cil.unidad_medida ?? '').trim();
+
+    return unidad ? `${contenido} ${unidad}` : contenido;
+  }
+
+
 }

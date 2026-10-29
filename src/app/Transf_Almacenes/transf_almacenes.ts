@@ -1,6 +1,5 @@
 import { Component, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
 import {
   ToastController,
@@ -32,6 +31,9 @@ import {
   chevronDownOutline
 } from 'ionicons/icons';
 import { BarcodeScanner } from '@capacitor-mlkit/barcode-scanning';
+import { Capacitor } from '@capacitor/core';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import { MENSAJE_ESCANER_DESCARGANDO, prepararEscanerQR } from '../services/escaner-qr';
 import { SupabaseService } from '../services/supabase';
 import { cargarEstados, estaDentro, normalizarSerie } from '../services/cilindro-estado';
@@ -126,15 +128,13 @@ export class TransfAlmacenesPage {
 
   // Vista previa del PDF (botón "Ver")
   verPdfId: number | null = null;
-  vistaPdf: SafeResourceUrl | null = null;
+  vistaPaginas: string[] | null = null;   // páginas del reporte como imágenes (se ven igual en el celular)
   vistaPdfItem: HistorialItem | null = null;
-  private vistaPdfUrlCruda: string | null = null;
 
   constructor(
     private supabaseService: SupabaseService,
     private toastController: ToastController,
-    private cdr: ChangeDetectorRef,
-    private sanitizer: DomSanitizer
+    private cdr: ChangeDetectorRef
   ) {
     addIcons({
       swapHorizontalOutline, scanOutline, searchOutline, closeCircle, trashOutline,
@@ -608,7 +608,7 @@ export class TransfAlmacenesPage {
     this.cdr.detectChanges();
     try {
       const doc = await this.generarPdf(await this.datosDeHistorial(h));
-      doc.save(`Transferencia_${String(h.id).padStart(6, '0')}.pdf`);
+      await this.guardarPdf(doc, `Transferencia_${String(h.id).padStart(6, '0')}.pdf`);
     } catch (err: any) {
       const msg = String(err?.message || err || '');
       if (!/cancel/i.test(msg)) this.mostrarToast('No se pudo generar el reporte: ' + msg, 'danger');
@@ -625,9 +625,9 @@ export class TransfAlmacenesPage {
     this.cdr.detectChanges();
     try {
       const doc = await this.generarPdf(await this.datosDeHistorial(h));
+      const paginas = await this.pdfAImagenes(doc.output('arraybuffer'));
       this.liberarVista();
-      this.vistaPdfUrlCruda = URL.createObjectURL(doc.output('blob'));
-      this.vistaPdf = this.sanitizer.bypassSecurityTrustResourceUrl(this.vistaPdfUrlCruda);
+      this.vistaPaginas = paginas;
       this.vistaPdfItem = h;
     } catch (err: any) {
       this.mostrarToast('No se pudo generar el reporte: ' + (err?.message || err), 'danger');
@@ -643,10 +643,32 @@ export class TransfAlmacenesPage {
   }
 
   private liberarVista() {
-    if (this.vistaPdfUrlCruda) URL.revokeObjectURL(this.vistaPdfUrlCruda);
-    this.vistaPdfUrlCruda = null;
-    this.vistaPdf = null;
+    this.vistaPaginas = null;
     this.vistaPdfItem = null;
+  }
+
+  // Convierte cada página del PDF en una imagen (el WebView del celular no trae visor de PDF)
+  private async pdfAImagenes(datos: ArrayBuffer): Promise<string[]> {
+    // @ts-ignore
+    const pdfjs: any = await import('pdfjs-dist/build/pdf');
+    // @ts-ignore
+    await import('pdfjs-dist/build/pdf.worker.entry');
+
+    const pdf = await pdfjs.getDocument({ data: new Uint8Array(datos) }).promise;
+    const paginas: string[] = [];
+    const pxPantalla = window.innerWidth * Math.min(window.devicePixelRatio || 1, 3);
+
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const pagina = await pdf.getPage(n);
+      const base = pagina.getViewport({ scale: 1 });
+      const viewport = pagina.getViewport({ scale: pxPantalla / base.width });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      await pagina.render({ canvasContext: canvas.getContext('2d')!, viewport }).promise;
+      paginas.push(canvas.toDataURL('image/jpeg', 0.92));
+    }
+    return paginas;
   }
 
   // =====================================================
@@ -661,7 +683,7 @@ export class TransfAlmacenesPage {
       const num = this.ultima.id !== null ? String(this.ultima.id).padStart(6, '0') : 'nueva';
       const nombre = `Transferencia_${num}.pdf`;
 
-      doc.save(nombre);
+      await this.guardarPdf(doc, nombre);
     } catch (err: any) {
       const msg = String(err?.message || err || '');
       if (!/cancel/i.test(msg)) this.mostrarToast('No se pudo generar el reporte: ' + msg, 'danger');
@@ -669,6 +691,17 @@ export class TransfAlmacenesPage {
       this.generandoPdf = false;
       this.cdr.detectChanges();
     }
+  }
+
+  // En la computadora descarga directo; en el celular lo guarda y abre el menú para guardarlo/abrirlo/compartirlo
+  private async guardarPdf(doc: any, nombre: string) {
+    if (!Capacitor.isNativePlatform()) {
+      doc.save(nombre);
+      return;
+    }
+    const base64 = String(doc.output('datauristring')).split(',')[1];
+    const archivo = await Filesystem.writeFile({ path: nombre, data: base64, directory: Directory.Cache });
+    await Share.share({ title: nombre, url: archivo.uri, dialogTitle: 'Guardar reporte' });
   }
 
   private async cargarLogo(): Promise<{ data: string; w: number; h: number } | null> {
@@ -702,25 +735,10 @@ export class TransfAlmacenesPage {
 
     type RGB = [number, number, number];
     const VERDE: RGB = [23, 124, 77];
-    const VERDE_CLARO: RGB = [232, 245, 238];
-    const MORADO: RGB = [124, 58, 237];
-    const MORADO_CLARO: RGB = [243, 239, 255];
     const GRIS: RGB = [100, 116, 139];
     const OSCURO: RGB = [30, 41, 59];
     const LINEA: RGB = [226, 232, 240];
-
-    // Color del punto según el tipo de gas
-    const colorGas = (tipo: string | null): RGB => {
-      switch (this.claseGas(tipo)) {
-        case 'gas-oxigeno': return [22, 163, 74];
-        case 'gas-nitrogeno': return [234, 179, 8];
-        case 'gas-acetileno': return [220, 38, 38];
-        case 'gas-co2': return [107, 114, 128];
-        case 'gas-argon': return [146, 64, 14];
-        case 'gas-mezcla': return [180, 120, 60];
-        default: return [148, 163, 184];
-      }
-    };
+    const FONDO_TABLA: RGB = [241, 245, 249];
 
     const fmtFecha = (d: Date) =>
       d.toLocaleDateString('es-PE', { timeZone: 'America/Lima', day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -734,58 +752,50 @@ export class TransfAlmacenesPage {
     const contenidoW = ancho - margen * 2;
     const numero = datos.id !== null ? String(datos.id).padStart(6, '0') : '-';
 
-    // ---------- Cabecera ----------
-    doc.setFillColor(...VERDE);
-    doc.rect(0, 0, ancho, 40, 'F');
-    doc.setFillColor(...MORADO);
-    doc.rect(0, 40, ancho, 1.6, 'F');
-
+    // ---------- Cabecera (fondo blanco para que resalte el logo) ----------
     const logo = await this.cargarLogo();
     let xTexto = margen;
     if (logo) {
-      const maxH = 24, maxW = 50;
+      const maxH = 22, maxW = 50;
       const esc = Math.min(maxW / logo.w, maxH / logo.h);
       const w = logo.w * esc, h = logo.h * esc;
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(margen, (40 - h - 6) / 2, w + 6, h + 6, 3, 3, 'F');
-      doc.addImage(logo.data, 'PNG', margen + 3, (40 - h) / 2, w, h);
-      xTexto = margen + w + 14;
+      doc.addImage(logo.data, 'PNG', margen, 8 + (22 - h) / 2, w, h);
+      xTexto = margen + w + 8;
     }
-    doc.setTextColor(255, 255, 255);
+    doc.setTextColor(...OSCURO);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(18);
-    doc.text('ELECTRAMETAL', xTexto, 18);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10.5);
-    doc.text('NORPERÚ S.A.C.', xTexto, 24.5);
-
-    // Tarjeta con el número de transferencia
-    const nW = 42, nH = 20, nX = ancho - margen - nW, nY = 10;
-    doc.setFillColor(255, 255, 255);
-    doc.roundedRect(nX, nY, nW, nH, 3, 3, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.5);
-    doc.setTextColor(...GRIS);
-    doc.text('TRANSFERENCIA N.º', nX + nW / 2, nY + 6.5, { align: 'center' });
     doc.setFontSize(16);
-    doc.setTextColor(...VERDE);
-    doc.text(numero, nX + nW / 2, nY + 15.5, { align: 'center' });
+    doc.text('ELECTRAMETAL', xTexto, 17.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(...GRIS);
+    doc.text('NORPERÚ S.A.C.', xTexto, 23.5);
+
+    // Número de transferencia
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.setTextColor(...GRIS);
+    doc.text('TRANSFERENCIA N.º', ancho - margen, 15, { align: 'right' });
+    doc.setFontSize(16);
+    doc.setTextColor(...OSCURO);
+    doc.text(numero, ancho - margen, 23, { align: 'right' });
+
+    // Única línea de color
+    doc.setFillColor(...VERDE);
+    doc.rect(margen, 34, contenidoW, 0.8, 'F');
 
     // ---------- Título ----------
     doc.setTextColor(...OSCURO);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
-    doc.text('REPORTE DE TRANSFERENCIA ENTRE ALMACENES', margen, 54);
-    doc.setFillColor(...MORADO);
-    doc.roundedRect(margen, 57, 32, 1.2, 0.6, 0.6, 'F');
+    doc.setFontSize(13);
+    doc.text('REPORTE DE TRANSFERENCIA ENTRE ALMACENES', margen, 47);
 
-    // ---------- Datos generales (franja) ----------
-    let y = 64;
-    const franjaH = 17;
-    doc.setFillColor(248, 250, 252);
+    // ---------- Datos generales ----------
+    let y = 54;
+    const franjaH = 16;
     doc.setDrawColor(...LINEA);
     doc.setLineWidth(0.3);
-    doc.roundedRect(margen, y, contenidoW, franjaH, 3, 3, 'FD');
+    doc.roundedRect(margen, y, contenidoW, franjaH, 2, 2, 'D');
 
     const datosFranja: [string, string, number][] = [
       ['FECHA', fmtFecha(datos.fecha), 0],
@@ -797,11 +807,11 @@ export class TransfAlmacenesPage {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7);
       doc.setTextColor(...GRIS);
-      doc.text(k, x, y + 6.5);
+      doc.text(k, x, y + 6);
       doc.setFontSize(10.5);
       doc.setTextColor(...OSCURO);
       const maxW = i === 2 ? contenidoW - 84 - 10 : 36;
-      doc.text(String(doc.splitTextToSize(v, maxW)[0]), x, y + 12.5);
+      doc.text(String(doc.splitTextToSize(v, maxW)[0]), x, y + 12);
       if (i > 0) {
         doc.setDrawColor(...LINEA);
         doc.line(x - 4, y + 4, x - 4, y + franjaH - 4);
@@ -814,32 +824,29 @@ export class TransfAlmacenesPage {
     const textoOrigen = origenes.length === 1 ? origenes[0] : `VARIOS ALMACENES (${origenes.length})`;
 
     const cajaW = (contenidoW - 20) / 2;
-    const cajaH = 22;
-    const dibujaCaja = (x: number, titulo: string, nombre: string, color: RGB, fondo: RGB) => {
-      doc.setFillColor(...fondo);
-      doc.roundedRect(x, y, cajaW, cajaH, 3, 3, 'F');
-      doc.setFillColor(...color);
-      doc.roundedRect(x, y, 2.2, cajaH, 1.1, 1.1, 'F');
+    const cajaH = 20;
+    const dibujaCaja = (x: number, titulo: string, nombre: string) => {
+      doc.setDrawColor(...LINEA);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(x, y, cajaW, cajaH, 2, 2, 'D');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.5);
       doc.setTextColor(...GRIS);
-      doc.text(titulo, x + 7, y + 7.5);
-      doc.setFontSize(12.5);
+      doc.text(titulo, x + 5, y + 7);
+      doc.setFontSize(12);
       doc.setTextColor(...OSCURO);
-      doc.text(String(doc.splitTextToSize(nombre || '-', cajaW - 12)[0]), x + 7, y + 15.5);
+      doc.text(String(doc.splitTextToSize(nombre || '-', cajaW - 10)[0]), x + 5, y + 14.5);
     };
-    dibujaCaja(margen, origenes.length === 1 ? 'ALMACÉN DE ORIGEN' : 'ORIGEN', textoOrigen, VERDE, VERDE_CLARO);
-    dibujaCaja(ancho - margen - cajaW, 'ALMACÉN DE DESTINO', datos.destino, MORADO, MORADO_CLARO);
+    dibujaCaja(margen, origenes.length === 1 ? 'ALMACÉN DE ORIGEN' : 'ORIGEN', textoOrigen);
+    dibujaCaja(ancho - margen - cajaW, 'ALMACÉN DE DESTINO', datos.destino);
 
-    // Flecha en círculo
+    // Flecha simple
     const cx = ancho / 2, cy = y + cajaH / 2;
-    doc.setFillColor(...MORADO);
-    doc.circle(cx, cy, 6, 'F');
-    doc.setDrawColor(255, 255, 255);
-    doc.setFillColor(255, 255, 255);
-    doc.setLineWidth(0.9);
-    doc.line(cx - 3, cy, cx + 1, cy);
-    doc.triangle(cx + 3.4, cy, cx + 0.4, cy - 2.2, cx + 0.4, cy + 2.2, 'F');
+    doc.setDrawColor(...GRIS);
+    doc.setFillColor(...GRIS);
+    doc.setLineWidth(0.6);
+    doc.line(cx - 4, cy, cx + 1, cy);
+    doc.triangle(cx + 4, cy, cx + 0.6, cy - 2.4, cx + 0.6, cy + 2.4, 'F');
 
     y += cajaH + 11;
 
@@ -847,15 +854,7 @@ export class TransfAlmacenesPage {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
     doc.setTextColor(...OSCURO);
-    doc.text('Cilindros transferidos', margen, y);
-    const tituloW = doc.getTextWidth('Cilindros transferidos');
-    const cantTxt = String(datos.cilindros.length);
-    const pillW = 6 + cantTxt.length * 2;
-    doc.setFillColor(...MORADO);
-    doc.roundedRect(margen + tituloW + 3, y - 4.8, pillW, 6.2, 3.1, 3.1, 'F');
-    doc.setFontSize(8.5);
-    doc.setTextColor(255, 255, 255);
-    doc.text(cantTxt, margen + tituloW + 3 + pillW / 2, y - 0.4, { align: 'center' });
+    doc.text(`Cilindros transferidos (${datos.cilindros.length})`, margen, y);
 
     const cols = [
       { t: 'N.º', x: margen + 4, w: 12 },
@@ -866,11 +865,11 @@ export class TransfAlmacenesPage {
     ];
     const filaH = 8;
     const dibujaEncabezado = (yy: number) => {
-      doc.setFillColor(...VERDE);
-      doc.roundedRect(margen, yy, contenidoW, filaH + 0.5, 2, 2, 'F');
+      doc.setFillColor(...FONDO_TABLA);
+      doc.rect(margen, yy, contenidoW, filaH + 0.5, 'F');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
-      doc.setTextColor(255, 255, 255);
+      doc.setTextColor(...OSCURO);
       cols.forEach(c => doc.text(c.t, c.x, yy + 5.5));
     };
 
@@ -883,10 +882,6 @@ export class TransfAlmacenesPage {
         yt = 20;
         dibujaEncabezado(yt);
         yt += filaH + 1;
-      }
-      if (i % 2 === 0) {
-        doc.setFillColor(247, 250, 248);
-        doc.rect(margen, yt, contenidoW, filaH, 'F');
       }
       doc.setDrawColor(...LINEA);
       doc.setLineWidth(0.2);
@@ -902,12 +897,8 @@ export class TransfAlmacenesPage {
       doc.setTextColor(...OSCURO);
       doc.text(String(doc.splitTextToSize(c.numero_serie, cols[1].w)[0]), cols[1].x, base);
 
-      doc.setFillColor(...colorGas(c.tipo_gas));
-      doc.circle(cols[2].x + 1.2, yt + 4, 1.4, 'F');
       doc.setFont('helvetica', 'normal');
-      doc.setTextColor(...OSCURO);
-      doc.text(String(doc.splitTextToSize(c.tipo_gas || 'NO ESPECIFICADO', cols[2].w - 5)[0]), cols[2].x + 4.5, base);
-
+      doc.text(String(doc.splitTextToSize(c.tipo_gas || 'NO ESPECIFICADO', cols[2].w)[0]), cols[2].x, base);
       doc.text(String(doc.splitTextToSize(c.marca || '-', cols[3].w)[0]), cols[3].x, base);
       doc.text(String(doc.splitTextToSize(c.origen || '-', cols[4].w)[0]), cols[4].x, base);
       yt += filaH;
@@ -916,14 +907,10 @@ export class TransfAlmacenesPage {
     y = yt + 7;
 
     // Total
-    const totTxt = `TOTAL: ${datos.cilindros.length} CILINDRO(S)`;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    const totW = doc.getTextWidth(totTxt) + 10;
-    doc.setFillColor(...MORADO);
-    doc.roundedRect(ancho - margen - totW, y - 5.5, totW, 8, 4, 4, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.text(totTxt, ancho - margen - totW / 2, y - 0.2, { align: 'center' });
+    doc.setFontSize(9.5);
+    doc.setTextColor(...OSCURO);
+    doc.text(`TOTAL: ${datos.cilindros.length} CILINDRO(S)`, ancho - margen, y, { align: 'right' });
     y += 10;
 
     // ---------- Observaciones ----------
@@ -933,18 +920,17 @@ export class TransfAlmacenesPage {
       const lineas: string[] = doc.splitTextToSize(datos.observaciones, contenidoW - 14);
       const obsH = 11 + lineas.length * 4.6;
       if (y + obsH > alto - 60) { doc.addPage(); y = 20; }
-      doc.setFillColor(...MORADO_CLARO);
-      doc.roundedRect(margen, y, contenidoW, obsH, 3, 3, 'F');
-      doc.setFillColor(...MORADO);
-      doc.roundedRect(margen, y, 2.2, obsH, 1.1, 1.1, 'F');
+      doc.setDrawColor(...LINEA);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(margen, y, contenidoW, obsH, 2, 2, 'D');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.5);
       doc.setTextColor(...GRIS);
-      doc.text('OBSERVACIONES', margen + 7, y + 6.5);
+      doc.text('OBSERVACIONES', margen + 5, y + 6.5);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9.5);
       doc.setTextColor(...OSCURO);
-      doc.text(lineas, margen + 7, y + 12);
+      doc.text(lineas, margen + 5, y + 12);
       y += obsH + 6;
     }
 
@@ -966,13 +952,14 @@ export class TransfAlmacenesPage {
     const paginas = doc.getNumberOfPages();
     for (let p = 1; p <= paginas; p++) {
       doc.setPage(p);
-      doc.setFillColor(...VERDE);
-      doc.rect(0, alto - 12, ancho, 12, 'F');
+      doc.setDrawColor(...LINEA);
+      doc.setLineWidth(0.3);
+      doc.line(margen, alto - 12, ancho - margen, alto - 12);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
-      doc.setTextColor(255, 255, 255);
-      doc.text('ELECTRAMETAL NORPERÚ S.A.C.', margen, alto - 5);
-      doc.text(`Página ${p} de ${paginas}`, ancho - margen, alto - 5, { align: 'right' });
+      doc.setTextColor(...GRIS);
+      doc.text('ELECTRAMETAL NORPERÚ S.A.C.', margen, alto - 6);
+      doc.text(`Página ${p} de ${paginas}`, ancho - margen, alto - 6, { align: 'right' });
     }
 
     return doc;

@@ -189,12 +189,14 @@
 </ion-content>
 
 <!-- Vista previa del PDF -->
-<div class="vista-pdf" *ngIf="vistaPdf">
+<div class="vista-pdf" *ngIf="vistaPaginas">
   <div class="vista-pdf-barra">
     <button type="button" class="vista-btn" (click)="cerrarVistaPdf()">Cerrar</button>
     <span>Transferencia N.º {{ vistaPdfItem ? ('000000' + vistaPdfItem.id).slice(-6) : '' }}</span>
     <button type="button" class="vista-btn vista-btn-pdf" *ngIf="vistaPdfItem"
       (click)="descargarDeHistorial(vistaPdfItem)" [disabled]="pdfHistorialId !== null">Descargar</button>
   </div>
-  <iframe class="vista-pdf-frame" [src]="vistaPdf" title="Vista previa del reporte"></iframe>
+  <div class="vista-pdf-paginas">
+    <img class="vista-pdf-pagina" *ngFor="let p of vistaPaginas" [src]="p" alt="Página del reporte" />
+  </div>
 </div>

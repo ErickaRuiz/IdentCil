@@ -745,7 +745,9 @@ export class SalidaPage implements OnInit {
     this.listaCilindros.push({
       numeroSerie: this.cilindroEncontrado.numero_serie,
       tipoGas: this.cilindroEncontrado.tipo_gas,
-      capacidad: `${this.cilindroEncontrado.litros || this.cilindroEncontrado.contenido || ''} ${this.cilindroEncontrado.unidad_medida || ''}`.trim(),
+      // La capacidad es el campo "contenido" del registro (en la unidad elegida; el acetileno va en KG).
+      // Los litros son otro dato y ya no se usan como capacidad.
+      capacidad: `${this.cilindroEncontrado.contenido || ''} ${this.cilindroEncontrado.tipo_gas === 'ACETILENO' ? 'KG' : (this.cilindroEncontrado.unidad_medida || '')}`.trim(),
       estado: this.estado,
       // Se guarda el origen ya resuelto por cilindro, por si en una misma
       // salida se agregan cilindros que venían de almacenes distintos.
@@ -956,8 +958,9 @@ export class SalidaPage implements OnInit {
       const nombreSesion: string = metaUsuario['nombre'] || metaUsuario['nombres'] || metaUsuario['name']
         || metaUsuario['full_name'] || localStorage.getItem('nombreUsuario') || userRes?.data?.user?.email || '';
 
-      // Al editar se conserva quién hizo la salida originalmente
-      const nombreUsuario: string = this.modoEdicion ? this.registradoPorOriginal : nombreSesion;
+      // Al editar se conserva quién hizo la salida originalmente; si esa salida
+      // no tenía guardado quién la registró, se guarda el usuario con sesión iniciada
+      const nombreUsuario: string = this.modoEdicion ? (this.registradoPorOriginal || nombreSesion) : nombreSesion;
 
       const cilindrosPayload = this.listaCilindros.map(item => ({
         numero_serie: item.numeroSerie || item.numero_serie || '',

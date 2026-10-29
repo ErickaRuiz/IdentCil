@@ -3,7 +3,11 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 
-import { NavController, AlertController, ToastController } from '@ionic/angular';
+import { NavController, AlertController, ToastController, ActionSheetController } from '@ionic/angular';
+import { Capacitor } from '@capacitor/core';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import { Printer } from '@capgo/capacitor-printer';
 
 import {
   IonHeader,
@@ -94,6 +98,7 @@ export class HistorialIngresosPage {
     private navCtrl: NavController,
     private alertController: AlertController,
     private toastCtrl: ToastController,
+    private actionSheetCtrl: ActionSheetController,
     private cdRef: ChangeDetectorRef,
     private router: Router
   ) {
@@ -538,6 +543,12 @@ export class HistorialIngresosPage {
     const ancho = this.ANCHO_ETIQUETA_MM;
     const altos = medidas.map(m => +(ancho * m.h / m.w).toFixed(2));
 
+    // En el celular (APK) window.print() no funciona: se arma un PDF y se ofrece imprimir o guardar
+    if (Capacitor.isNativePlatform()) {
+      await this.imprimirEnCelular(imagenes, ancho, altos);
+      return;
+    }
+
     const estilosPagina = altos.map((alto, i) =>
       `@page p${i} { size: ${ancho}mm ${alto}mm; margin: 0; }
        .e${i} { page: p${i}; width: ${ancho}mm; height: ${alto}mm; }`
@@ -586,6 +597,63 @@ export class HistorialIngresosPage {
       if (img.complete) listo();
       else { img.onload = listo; img.onerror = listo; }
     });
+  }
+
+  // Celular: crea un PDF (una etiqueta por página) y deja elegir entre imprimir o guardar/compartir
+  private async imprimirEnCelular(imagenes: string[], ancho: number, altos: number[]) {
+    try {
+      const { jsPDF } = await import('jspdf');
+      const orientacion = (alto: number): 'landscape' | 'portrait' => (ancho > alto ? 'landscape' : 'portrait');
+
+      const doc: any = new jsPDF({ unit: 'mm', format: [ancho, altos[0]], orientation: orientacion(altos[0]) });
+      imagenes.forEach((src, i) => {
+        if (i > 0) doc.addPage([ancho, altos[i]], orientacion(altos[i]));
+        doc.addImage(src, 'PNG', 0, 0, ancho, altos[i]);
+      });
+
+      const base64 = String(doc.output('datauristring')).split(',')[1];
+      const nombre = `Etiquetas_${Date.now()}.pdf`;
+      const archivo = await Filesystem.writeFile({ path: nombre, data: base64, directory: Directory.Cache });
+
+      const hoja = await this.actionSheetCtrl.create({
+        header: 'Etiquetas en PDF',
+        buttons: [
+          {
+            text: 'Imprimir (elegir impresora)',
+            handler: () => { this.abrirImpresion(archivo.uri); }
+          },
+          {
+            text: 'Guardar / compartir PDF',
+            handler: () => { this.compartirPdf(archivo.uri, nombre); }
+          },
+          { text: 'Cancelar', role: 'cancel' }
+        ]
+      });
+      await hoja.present();
+    } catch (err: any) {
+      this.avisar('No se pudo preparar el PDF: ' + (err?.message || err));
+    }
+  }
+
+  private async abrirImpresion(uri: string) {
+    try {
+      await Printer.printPdf({ path: uri });
+    } catch (err: any) {
+      this.avisar('No se pudo abrir la impresión: ' + (err?.message || err));
+    }
+  }
+
+  private async compartirPdf(uri: string, nombre: string) {
+    try {
+      await Share.share({ title: nombre, url: uri, dialogTitle: 'Guardar PDF' });
+    } catch (err: any) {
+      if (!/cancel/i.test(String(err?.message || err))) this.avisar('No se pudo compartir el PDF: ' + (err?.message || err));
+    }
+  }
+
+  private async avisar(mensaje: string) {
+    const toast = await this.toastCtrl.create({ message: mensaje, duration: 3200, color: 'danger', position: 'bottom' });
+    await toast.present();
   }
 
   // Capacidad tal como se registra en Registro de Cilindros:

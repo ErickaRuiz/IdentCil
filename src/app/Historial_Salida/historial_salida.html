@@ -49,7 +49,8 @@
         </h3>
 
         <!-- Datos Generales -->
-        <div style="display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 0.8rem; color: #475569;">
+        <div
+          style="display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 0.8rem; color: #475569;">
           <span class="origen-line">📦 <strong>Salió de:</strong> {{ obtenerNombreAlmacen(item) }}</span>
           <span *ngIf="obtenerDireccionEntidad(item)" class="origen-line">
             📍 <strong>Dirección:</strong> {{ obtenerDireccionEntidad(item) }}
@@ -64,7 +65,8 @@
           style="font-size: 0.8rem; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; line-height: 1.35;"
           [style.background]="prestamoVencido(item) ? '#fee2e2' : '#fff7ed'"
           [style.color]="prestamoVencido(item) ? '#b91c1c' : '#9a3412'">
-          ⏳ <strong>Préstamo {{ textoPrestamo(item) }}</strong> · vence {{ vencimientoDe(item) | date:'dd/MM/yyyy hh:mm a' }}
+          ⏳ <strong>Préstamo {{ textoPrestamo(item) }}</strong> · vence {{ vencimientoDe(item) | date:'dd/MM/yyyy hh:mm
+          a' }}
           <br><strong>{{ tiempoRestante(item) }}</strong>
         </div>
 
@@ -82,9 +84,18 @@
             CILINDROS ENTREGADOS ({{ cilindrosVisibles(item).length }}):
           </div>
           <div *ngFor="let cil of cilindrosVisibles(item)" class="cilindro-row">
-            • Serie: <strong style="color: #0f172a;">{{ cil.numero_serie }}</strong>
-            <span *ngIf="cil.tipo_gas"> | {{ cil.tipo_gas }}</span>
-            <span *ngIf="cil.capacidad"> ({{ cil.capacidad }})</span>
+            • Serie:
+            <strong style="color: #0f172a;">
+              {{ cil.numero_serie }}
+            </strong>
+
+            <span *ngIf="cil.tipo_gas">
+              | {{ cil.tipo_gas }}
+            </span>
+
+            <span *ngIf="obtenerCapacidadCilindro(cil) as capacidad">
+              ({{ capacidad }})
+            </span>
           </div>
         </div>
 
@@ -98,8 +109,8 @@
           <button class="accion-btn editar" (click)="abrirEditar(item, $event)">
             <ion-icon name="create-outline"></ion-icon> Editar
           </button>
-          <button class="accion-btn pdf" (click)="descargarComprobante(item, $event)">
-            <ion-icon name="download-outline"></ion-icon> Comprobante PDF
+          <button class="accion-btn pdf" (click)="verComprobante(item, $event)">
+            <ion-icon name="eye-outline"></ion-icon> Ver
           </button>
           <button *ngIf="puedeEliminar" class="accion-btn eliminar" (click)="confirmarEliminar(item, $event)">
             <ion-icon name="trash-outline"></ion-icon> Eliminar
@@ -128,7 +139,8 @@
       <ion-content class="ion-padding" style="--background: #f8fafc;" *ngIf="itemSeleccionado">
 
         <div class="detalle-badge-row">
-          <span class="badge-estado" [attr.data-estado]="itemSeleccionado.estado">{{ itemSeleccionado.estado || 'SALIDA' }}</span>
+          <span class="badge-estado" [attr.data-estado]="itemSeleccionado.estado">{{ itemSeleccionado.estado || 'SALIDA'
+            }}</span>
           <span class="detalle-fecha">
             📅 {{ itemSeleccionado.created_at | date:'dd/MM/yyyy hh:mm a' }}
           </span>
@@ -170,13 +182,15 @@
           </div>
 
           <div *ngIf="avisosDe(itemSeleccionado).length > 0" style="margin-top: 10px;">
-            <div style="font-size: 0.68rem; font-weight: 800; color: #e11d48; text-transform: uppercase; letter-spacing: 0.4px;">
+            <div
+              style="font-size: 0.68rem; font-weight: 800; color: #e11d48; text-transform: uppercase; letter-spacing: 0.4px;">
               Avisos al cliente
             </div>
             <div *ngFor="let a of avisosDe(itemSeleccionado)"
               style="display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; color: #475569; padding: 3px 0;">
               <span>{{ a.tipo }}<span *ngIf="a.cuando"> · {{ a.cuando | date:'dd/MM hh:mm a' }}</span></span>
-              <strong [style.color]="a.enviado ? '#15803d' : '#b45309'">{{ a.enviado ? 'Enviado' : 'Pendiente' }}</strong>
+              <strong [style.color]="a.enviado ? '#15803d' : '#b45309'">{{ a.enviado ? 'Enviado' : 'Pendiente'
+                }}</strong>
             </div>
           </div>
         </div>
@@ -184,13 +198,16 @@
         <!-- Garantía -->
         <div class="origen-box" *ngIf="tieneGarantia(itemSeleccionado)" style="margin-top: 14px;">
           <div class="origen-box-label">GARANTÍA</div>
-          <div style="display: flex; justify-content: space-between; font-size: 0.85rem; color: #475569; padding: 3px 0;">
+          <div
+            style="display: flex; justify-content: space-between; font-size: 0.85rem; color: #475569; padding: 3px 0;">
             <span>Monto total</span><strong>{{ montoGarantia(itemSeleccionado, 'total') }}</strong>
           </div>
-          <div style="display: flex; justify-content: space-between; font-size: 0.85rem; color: #475569; padding: 3px 0;">
+          <div
+            style="display: flex; justify-content: space-between; font-size: 0.85rem; color: #475569; padding: 3px 0;">
             <span>Dejó a cuenta</span><strong>{{ montoGarantia(itemSeleccionado, 'cuenta') }}</strong>
           </div>
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px; padding-top: 6px; border-top: 1px dashed #fecdd3; color: #be123c;">
+          <div
+            style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px; padding-top: 6px; border-top: 1px dashed #fecdd3; color: #be123c;">
             <span style="font-weight: 700;">Restante por pagar</span>
             <strong style="font-size: 1.05rem;">{{ montoGarantia(itemSeleccionado, 'restante') }}</strong>
           </div>
@@ -205,30 +222,77 @@
         <!-- Cilindros completos -->
         <div class="cilindros-box" style="margin-top: 14px;">
           <div class="cilindros-box-header">
-            CILINDROS ENTREGADOS ({{ cilindrosVisibles(itemSeleccionado).length }}):
+            CILINDROS ENTREGADOS
+            ({{ cilindrosVisibles(itemSeleccionado).length }}):
           </div>
+
           <div *ngFor="let cil of cilindrosVisibles(itemSeleccionado)" class="cilindro-row">
-            • Serie: <strong style="color: #0f172a;">{{ cil.numero_serie }}</strong>
-            <span *ngIf="cil.tipo_gas"> | {{ cil.tipo_gas }}</span>
-            <span *ngIf="cil.capacidad"> ({{ cil.capacidad }})</span>
+            • Serie:
+            <strong style="color: #0f172a;">
+              {{ cil.numero_serie }}
+            </strong>
+
+            <span *ngIf="cil.tipo_gas">
+              | {{ cil.tipo_gas }}
+            </span>
+
+            <span *ngIf="obtenerCapacidadCilindro(cil) as capacidad">
+              ({{ capacidad }})
+            </span>
           </div>
         </div>
+
+
 
         <!-- Observación -->
         <p *ngIf="itemSeleccionado.observacion" class="observacion-text" style="margin-top: 14px;">
           📝 {{ itemSeleccionado.observacion }}
         </p>
 
-        <ion-button expand="block" color="danger" style="margin-top: 18px;" (click)="descargarComprobante(itemSeleccionado)">
+        <ion-button expand="block" color="danger" style="margin-top: 18px;"
+          (click)="descargarComprobante(itemSeleccionado)">
           <ion-icon name="download-outline" slot="start"></ion-icon>
-          Descargar comprobante de entrega (PDF)
+          Descargar PDF
         </ion-button>
 
-        <ion-button expand="block" fill="outline" color="medium" style="margin-top: 10px;" (click)="abrirEditar(itemSeleccionado, $event); cerrarDetalle()">
+        <ion-button expand="block" fill="outline" color="medium" style="margin-top: 10px;"
+          (click)="abrirEditar(itemSeleccionado, $event); cerrarDetalle()">
           <ion-icon name="create-outline" slot="start"></ion-icon>
           Editar este registro
         </ion-button>
 
+      </ion-content>
+    </ng-template>
+  </ion-modal>
+
+  <!-- Vista previa del comprobante PDF -->
+  <ion-modal [isOpen]="modalPreviewAbierto" (didDismiss)="cerrarPreview()">
+    <ng-template>
+      <ion-header class="ion-no-border">
+        <ion-toolbar style="--background: #e11d48; --color: #ffffff;">
+          <ion-buttons slot="start">
+            <ion-button (click)="cerrarPreview()" style="--color: #ffffff; font-weight: 700;">Cerrar</ion-button>
+          </ion-buttons>
+          <ion-title style="font-weight: 800; font-size: 1.05rem;">Vista previa</ion-title>
+          <ion-buttons slot="end">
+            <ion-button [disabled]="cargandoPreview || paginasPreview.length === 0" (click)="descargarDesdePreview()"
+              style="--color: #ffffff; font-weight: 700;">
+              <ion-icon slot="start" name="download-outline"></ion-icon>
+              Descargar
+            </ion-button>
+          </ion-buttons>
+        </ion-toolbar>
+      </ion-header>
+
+      <ion-content class="ion-padding" style="--background: #e2e8f0;">
+        <div *ngIf="cargandoPreview" style="text-align: center; padding: 40px 10px;">
+          <ion-spinner name="crescent" style="color: #e11d48; width: 36px; height: 36px;"></ion-spinner>
+          <p style="color: #64748b; font-size: 0.85rem; font-weight: 600; margin-top: 10px;">Generando vista previa...
+          </p>
+        </div>
+
+        <img *ngFor="let pag of paginasPreview" [src]="pag"
+          style="display: block; width: 100%; background: #ffffff; margin-bottom: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.2);">
       </ion-content>
     </ng-template>
   </ion-modal>

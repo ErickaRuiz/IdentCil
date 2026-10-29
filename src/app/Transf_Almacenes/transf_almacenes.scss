@@ -454,10 +454,19 @@ textarea {
 
   .vista-btn-pdf { background: #fff; color: $verde; }
 
-  .vista-pdf-frame {
+  .vista-pdf-paginas {
     flex: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 8px;
+  }
+
+  .vista-pdf-pagina {
+    display: block;
     width: 100%;
-    border: none;
+    height: auto;
+    margin-bottom: 8px;
     background: #fff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
   }
 }

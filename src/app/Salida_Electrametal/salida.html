@@ -308,8 +308,8 @@
 
       <div class="info-grid">
         <p><strong>Marca:</strong> <span>{{ cilindroEncontrado.marca || 'N/A' }}</span></p>
-        <p><strong>Capacidad:</strong> <span>{{ cilindroEncontrado.litros || cilindroEncontrado.contenido || 'N/A' }} {{
-            cilindroEncontrado.unidad_medida }}</span></p>
+        <p><strong>Capacidad:</strong> <span>{{ cilindroEncontrado.contenido || 'N/A' }} {{
+            cilindroEncontrado.tipo_gas === 'ACETILENO' ? 'KG' : cilindroEncontrado.unidad_medida }}</span></p>
       </div>
 
       <!-- ESTADO ACTUAL DEL CILINDRO -->
