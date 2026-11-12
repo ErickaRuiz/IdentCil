@@ -370,7 +370,7 @@ export class IngresoPage implements OnInit {
     if (!serieLimpia) return;
 
     // 1. No repetir la serie dentro de la lista que se está armando ahora
-    const existeEnLista = this.listaCilindros.some(c => c.numeroSerie === serieLimpia);
+    const existeEnLista = this.listaCilindros.some(c => normalizarSerie(c.numeroSerie) === serieLimpia);
     if (existeEnLista) {
       await this.mostrarAlerta(
         'Serie repetida en la lista',
@@ -397,15 +397,26 @@ export class IngresoPage implements OnInit {
       return;
     }
 
-    if (estaDentro(estado) && !this.seriesOriginalesEdicion.has(serieLimpia)) {
-      const almacenActual = this.listaAlmacenes.find(a => a.id === estado.almacenId)?.nombre;
-      await this.mostrarAlerta(
-        'Cilindro ya ingresado',
-        `El cilindro ${serieLimpia} ya está DENTRO de planta${almacenActual ? ` (Almacén: ${almacenActual})` : ''}. ` +
-        `Para volver a ingresarlo primero debe salir (Salida) y regresar (Recojo).`
-      );
-      this.serieActual = '';
-      return;
+    // Regla: el INGRESO de un cilindro es una sola vez. Si ya tiene movimientos
+    // (está dentro de planta o salió a un cliente), el regreso se hace con RECOJO.
+    // OJO: un cilindro que salió DIRECTO (sin haber ingresado nunca) no figura en el
+    // Historial de Ingresos, así que NO se bloquea: solo se bloquea si ya tuvo un ingreso.
+    if ((estaDentro(estado) || haSalido(estado)) && !this.seriesOriginalesEdicion.has(serieLimpia)) {
+      let yaIngresado = true; // ante la duda (error de consulta) se bloquea, como antes
+      try {
+        yaIngresado = await this.tuvoIngresoPrevio(serieLimpia);
+      } catch (err) {
+        console.error('No se pudo revisar el Historial de Ingresos:', err);
+      }
+
+      if (yaIngresado) {
+        await this.mostrarAlerta(
+          'Cilindro ya ingresado',
+          'El cilindro ya fue ingresado, utilice la Opción RECOJO.'
+        );
+        this.serieActual = '';
+        return;
+      }
     }
 
     if (haSalido(estado)) {
@@ -455,6 +466,43 @@ export class IngresoPage implements OnInit {
     }
 
     this.cdRef.detectChanges();
+  }
+
+  /**
+   * ¿Esta serie ya figura en el Historial de Ingresos (tabla ingreso_cilindros)?
+   * Un cilindro que salió directo, sin ingresar nunca, devuelve false.
+   * Se compara estandarizada (mayúsculas, sin espacios), así que "6665889y" y "6665889Y" son la misma.
+   */
+  private async tuvoIngresoPrevio(serie: string): Promise<boolean> {
+    const objetivo = normalizarSerie(serie);
+    if (!objetivo) return false;
+
+    const PAGINA = 1000;
+    for (let desde = 0; ; desde += PAGINA) {
+      const { data, error } = await this.supabaseService.supabase
+        .from('ingreso_cilindros')
+        .select('cilindros_ingresados')
+        .order('id', { ascending: true })
+        .range(desde, desde + PAGINA - 1);
+
+      if (error) throw error;
+      const filas: any[] = data || [];
+
+      for (const fila of filas) {
+        let lista: any = fila.cilindros_ingresados;
+        if (typeof lista === 'string') {
+          try { lista = JSON.parse(lista); } catch { lista = []; }
+        }
+        if (!Array.isArray(lista)) continue;
+
+        const encontrado = lista.some((c: any) =>
+          normalizarSerie(c?.numero_serie ?? c?.numeroSerie ?? c?.serie ?? (typeof c === 'string' ? c : '')) === objetivo
+        );
+        if (encontrado) return true;
+      }
+
+      if (filas.length < PAGINA) return false;
+    }
   }
 
   private escaparIlike(texto: string): string {
@@ -521,7 +569,7 @@ export class IngresoPage implements OnInit {
     const serie = this.cilindroEncontrado.numero_serie;
 
     // Chequeo de seguridad preventivo
-    const yaExiste = this.listaCilindros.some(item => item.numeroSerie === serie);
+    const yaExiste = this.listaCilindros.some(item => normalizarSerie(item.numeroSerie) === normalizarSerie(serie));
     if (yaExiste) {
       this.mostrarAlerta('Atención', 'Este cilindro ya está en la lista.');
       return;
@@ -626,22 +674,31 @@ export class IngresoPage implements OnInit {
       // 4. Verificación final anti-duplicados: ninguno debe estar ya DENTRO
       //    (por ejemplo, si otro dispositivo lo ingresó mientras se armaba la lista).
       const estados = await cargarEstados(this.supabaseService.supabase);
-      const yaDentro = series.filter(s => estaDentro(estados.get(s)) && !this.seriesOriginalesEdicion.has(s));
+      const conMovimientos = series.filter(s =>
+        (estaDentro(estados.get(s)) || haSalido(estados.get(s))) && !this.seriesOriginalesEdicion.has(s)
+      );
+      // Solo cuentan los que de verdad figuran en el Historial de Ingresos
+      const yaDentro: string[] = [];
+      for (const s of conMovimientos) {
+        if (await this.tuvoIngresoPrevio(s)) yaDentro.push(s);
+      }
 
       if (yaDentro.length > 0) {
         this.cargando = false;
         this.cdRef.detectChanges();
         await this.mostrarAlerta(
-          'Cilindros ya ingresados',
-          `Estos cilindros ya figuran DENTRO de planta: ${yaDentro.join(', ')}. ` +
-          `Quítalos de la lista (basurero) e inténtalo otra vez.`
+          'Cilindro ya ingresado',
+          yaDentro.length === 1
+            ? 'El cilindro ya fue ingresado, utilice la Opción RECOJO.'
+            : `Estos cilindros ya fueron ingresados: ${yaDentro.join(', ')}. Utilice la Opción RECOJO.`
         );
         return;
       }
 
       // 5. Mapear payload de cilindros para la columna JSONB
       const cilindrosPayload = this.listaCilindros.map(item => ({
-        numero_serie: item.numeroSerie || item.numero_serie || '',
+        // Estandarizada (mayúsculas, sin espacios) para que siempre se encuentre igual
+        numero_serie: normalizarSerie(item.numeroSerie || item.numero_serie || ''),
         tipo_gas: item.tipoGas || item.tipo_gas || '',
         capacidad: item.capacidad || item.litros || item.contenido || '',
         // Trazabilidad de la identificación. Va dentro del JSONB, así que no
@@ -676,6 +733,10 @@ export class IngresoPage implements OnInit {
 
         if (error) throw error;
 
+        if (this.propiedad === 'Proveedor') {
+          await this.pasarCilindrosAElectrametal(series);
+        }
+
         await this.mostrarAlerta('¡Éxito!', 'El ingreso se ha actualizado correctamente.');
         this.modoEdicion = false;
         this.ingresoEditandoId = null;
@@ -691,6 +752,11 @@ export class IngresoPage implements OnInit {
 
         if (error) throw error;
 
+        // Los cilindros que presta un proveedor pasan a ser propiedad de ELECTRAMETAL
+        if (this.propiedad === 'Proveedor') {
+          await this.pasarCilindrosAElectrametal(series);
+        }
+
         await this.mostrarAlerta('¡Éxito!', 'El ingreso de cilindros se ha registrado correctamente.');
         this.limpiarFormulario();
       }
@@ -702,6 +768,41 @@ export class IngresoPage implements OnInit {
     } finally {
       this.cargando = false;
       this.cdRef.detectChanges();
+    }
+  }
+
+  /**
+   * Cuando el ingreso es de un Proveedor, los cilindros que presta pasan a ser
+   * propiedad de ELECTRAMETAL: se cambia su dueño en el inventario para que, al
+   * prestarlos a un cliente, salgan como propiedad de ELECTRAMETAL.
+   */
+  private async pasarCilindrosAElectrametal(series: string[]) {
+    try {
+      const { data: electrametal, error: errEle } = await this.supabaseService.supabase
+        .from('clientes')
+        .select('id')
+        .eq('num_documento', this.rucProveedor)
+        .limit(1)
+        .maybeSingle();
+
+      if (errEle || !electrametal) {
+        throw errEle || new Error('No se encontró a ELECTRAMETAL en la tabla de clientes.');
+      }
+
+      for (const serie of series) {
+        const { error } = await this.supabaseService.supabase
+          .from('cilindros')
+          .update({ cliente_id: electrametal.id })
+          .ilike('numero_serie', this.escaparIlike(serie));
+
+        if (error) throw error;
+      }
+    } catch (err: any) {
+      console.error('Error al pasar los cilindros a ELECTRAMETAL:', err);
+      await this.mostrarAlerta(
+        'Atención',
+        `El ingreso se guardó, pero no se pudo cambiar el dueño de los cilindros a ELECTRAMETAL.\n\nDetalle: ${err?.message || err}`
+      );
     }
   }
 

@@ -2,6 +2,7 @@ import { Component, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { BarcodeScanner } from '@capacitor-mlkit/barcode-scanning';
 import { MENSAJE_ESCANER_DESCARGANDO, prepararEscanerQR } from '../services/escaner-qr';
 import { IdentificacionFotoService } from '../services/identificacion-foto';
@@ -27,6 +28,9 @@ import {
   IonModal,
   IonSearchbar,
   IonList,
+  IonCheckbox,
+  IonDatetime,
+  IonFooter,
   AlertController,
   ToastController
 } from '@ionic/angular';
@@ -49,8 +53,7 @@ import {
   logoWhatsapp,
   mailOutline,
   cashOutline,
-  waterOutline
-} from 'ionicons/icons';
+  waterOutline, qrCodeOutline, documentTextOutline, printOutline, openOutline, trashOutline } from 'ionicons/icons';
 import { SupabaseService } from '../services/supabase';
 import { normalizarSerie, obtenerEstado, cargarEstados, haSalido, EstadoCilindro } from '../services/cilindro-estado';
 
@@ -81,7 +84,10 @@ import { normalizarSerie, obtenerEstado, cargarEstados, haSalido, EstadoCilindro
     IonCardContent,
     IonModal,
     IonSearchbar,
-    IonList
+    IonList,
+    IonCheckbox,
+    IonDatetime,
+    IonFooter
   ]
 })
 export class RecojoComponent {
@@ -124,9 +130,44 @@ export class RecojoComponent {
     codigo_qr: '',
     cliente: '',
     estado: 'Vacío',
-    motivo: 'Recarga',
+    motivo: 'Llenado',
     observaciones: ''
   };
+
+  // --- Orden de servicio: se genera sola al registrar el recojo. Los motivos se
+  // marcan con una X y pueden ser varios en un mismo cilindro. En "Cambio de
+  // válvula" solo se elige el tipo de marca (China o Americana).
+  serviciosRecojo: { clave: string; nombre: string; marcado: boolean; costo: any; marca: string }[] = [
+    { clave: 'valvula', nombre: 'Cambio de válvula', marcado: false, costo: null, marca: '' },
+    { clave: 'ph', nombre: 'Prueba hidrostática - P.H', marcado: false, costo: null, marca: '' },
+    { clave: 'limpieza', nombre: 'Limpieza de cilindro', marcado: false, costo: null, marca: '' },
+    { clave: 'pintado', nombre: 'Pintado de cilindro', marcado: false, costo: null, marca: '' }
+  ];
+
+  // --- Historial de recojos por día (calendario) ---
+  modalHistorialAbierto: boolean = false;
+  cargandoHistorial: boolean = false;
+  fechaHistorial: string = '';      // 'YYYY-MM-DD' del día elegido en el calendario
+  fechaMaxHistorial: string = '';   // hoy: no se pueden elegir días futuros
+  recojosDelDia: any[] = [];
+  terminoHistorial: string = '';          // texto del buscador del historial (serie o cliente)
+  private cargaHistorialSeq = 0;          // evita que una respuesta vieja pise a una más nueva
+
+  // --- Vista previa del PDF de la orden de servicio (desde el historial) ---
+  modalPdfAbierto: boolean = false;
+  pdfUrl: SafeResourceUrl | null = null;
+  private pdfBlobUrl: string | null = null;
+  private ordenPdfActual: any = null;
+  // Algunos navegadores / WebView no muestran PDFs dentro de la pantalla (salen en blanco)
+  pdfInlineSoportado: boolean = (navigator as any).pdfViewerEnabled !== false;
+
+  // --- Firma del cliente en pantalla (validación de confirmación) ---
+  modalFirmaAbierta: boolean = false;
+  ordenPorFirmar: any = null;
+  hayFirma: boolean = false;
+  private canvasFirma: HTMLCanvasElement | null = null;
+  private dibujando: boolean = false;
+  private resolverFirma: ((firma: string | null) => void) | null = null;
 
   constructor(
     private supabase: SupabaseService,
@@ -134,27 +175,10 @@ export class RecojoComponent {
     private alertController: AlertController,
     private router: Router,
     private cdRef: ChangeDetectorRef,
-    private identificacionFoto: IdentificacionFotoService
+    private identificacionFoto: IdentificacionFotoService,
+    private sanitizer: DomSanitizer
   ) {
-    addIcons({
-      downloadOutline,
-      searchOutline,
-      alertCircleOutline,
-      checkmarkCircleOutline,
-      businessOutline,
-      personOutline,
-      timeOutline,
-      checkmarkDoneOutline,
-      cubeOutline,
-      listOutline,
-      chevronForwardOutline,
-      calendarOutline,
-      cameraOutline,
-      logoWhatsapp,
-      mailOutline,
-      cashOutline,
-      waterOutline
-    });
+    addIcons({documentTextOutline,printOutline,openOutline,trashOutline,searchOutline,qrCodeOutline,cameraOutline,timeOutline,personOutline,businessOutline,calendarOutline,cashOutline,cubeOutline,checkmarkDoneOutline,waterOutline,chevronForwardOutline,downloadOutline,alertCircleOutline,checkmarkCircleOutline,listOutline,logoWhatsapp,mailOutline});
   }
 
   ionViewWillEnter() {
@@ -228,6 +252,221 @@ export class RecojoComponent {
       estado_fisico: est.estadoRegistro,
       _est: est
     };
+  }
+
+  // --- Historial de recojos con calendario ---
+
+  private fechaLocalISO(d: Date): string {
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+
+  async abrirModalHistorial() {
+    const hoy = this.fechaLocalISO(new Date());
+    this.fechaMaxHistorial = hoy;
+    this.fechaHistorial = hoy;
+    this.terminoHistorial = '';
+    this.modalHistorialAbierto = true;
+    await this.cargarRecojosDelDia();
+  }
+
+  cerrarModalHistorial() {
+    this.modalHistorialAbierto = false;
+  }
+
+  alCambiarFechaHistorial(event: any) {
+    const valor = String(event?.detail?.value || '').slice(0, 10);
+    if (!valor || valor === this.fechaHistorial) return;
+    this.fechaHistorial = valor;
+    this.cargarRecojosDelDia();
+  }
+
+  /** Se llama al escribir en el buscador del historial (serie o cliente, de cualquier fecha). */
+  alBuscarHistorial(event: any) {
+    this.terminoHistorial = (event?.detail?.value || '').toString().trim();
+    this.cargarRecojosDelDia();
+  }
+
+  /**
+   * Trae los recojos para la tabla del historial: los del día elegido en el calendario
+   * (de 00:00 a 24:00, hora local) o, si hay algo escrito en el buscador, los de cualquier
+   * fecha que coincidan con la serie o el cliente. La búsqueda NO distingue mayúsculas de minúsculas.
+   */
+  async cargarRecojosDelDia() {
+    const seq = ++this.cargaHistorialSeq;
+    this.cargandoHistorial = true;
+    this.cdRef.detectChanges();
+
+    try {
+      let consulta = this.supabase.supabase.from('recojos').select('*');
+
+      if (this.terminoHistorial) {
+        // Se quitan los caracteres que rompen el filtro y se escapan los comodines
+        const limpio = this.terminoHistorial.replace(/[,()"]/g, ' ').trim();
+        const patron = `%${this.escaparIlike(limpio)}%`;
+        consulta = consulta.or(`codigo_qr.ilike.${patron},cliente.ilike.${patron}`);
+      } else {
+        const [a, m, d] = this.fechaHistorial.split('-').map(Number);
+        const inicio = new Date(a, m - 1, d, 0, 0, 0, 0);
+        const fin = new Date(a, m - 1, d + 1, 0, 0, 0, 0);
+        consulta = consulta
+          .gte('fecha_recojo', inicio.toISOString())
+          .lt('fecha_recojo', fin.toISOString());
+      }
+
+      const { data, error } = await consulta
+        .order('fecha_recojo', { ascending: false })
+        .limit(300);
+
+      if (error) throw error;
+
+      const filas = data || [];
+      const inventario = await this.buscarInventarioPorSeries(
+        filas.map((r: any) => normalizarSerie(r.codigo_qr))
+      );
+
+      // Si mientras tanto se pidió otra consulta, esta respuesta ya no sirve
+      if (seq !== this.cargaHistorialSeq) return;
+
+      this.recojosDelDia = filas.map((r: any) => {
+        const inv = inventario.get(normalizarSerie(r.codigo_qr));
+        const alm = this.listaAlmacenes.find((x: any) => x.id === r.almacen_destino_id);
+        const f = new Date(r.fecha_recojo);
+        return {
+          ...r,
+          _fecha: f.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+          _hora: this.fmtHora(f),
+          _almacen: alm ? alm.nombre : '',
+          _tipoGas: inv?.tipo_gas || '',
+          _capacidad: inv ? this.capacidadTexto(inv) : ''
+        };
+      });
+    } catch (err) {
+      if (seq !== this.cargaHistorialSeq) return;
+      console.error('Error al cargar el historial de recojos:', err);
+      this.recojosDelDia = [];
+      this.mostrarToast('No se pudo cargar el historial de recojos.', 'danger');
+    } finally {
+      if (seq === this.cargaHistorialSeq) {
+        this.cargandoHistorial = false;
+        this.cdRef.detectChanges();
+      }
+    }
+  }
+
+  /** Estados que indican un problema del cilindro (se resaltan en la tabla). */
+  estadoConAnomalia(estado: string | null | undefined): boolean {
+    return /fuga|da[ñn]ado|mantenimiento/i.test(estado || '');
+  }
+
+  /**
+   * Elimina un recojo hecho por error (por ejemplo, de una serie equivocada). Además del recojo se
+   * quita el reingreso que dejó en el Historial de Ingresos y su orden de servicio, para que el
+   * cilindro vuelva a figurar como salido.
+   */
+  async eliminarRecojo(r: any, event?: Event) {
+    event?.stopPropagation();
+    if (!r?.id || r._eliminando) return;
+
+    const alert = await this.alertController.create({
+      header: 'Eliminar recojo',
+      message: `¿Eliminar el recojo del cilindro ${r.codigo_qr} (${r._fecha} ${r._hora})? ` +
+        `También se quitará su reingreso al almacén y su orden de servicio, y el cilindro volverá a figurar como salido.`,
+      buttons: [
+        { text: 'Cancelar', role: 'cancel' },
+        {
+          text: 'Eliminar',
+          role: 'destructive',
+          handler: () => { this.ejecutarEliminarRecojo(r); }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  private async ejecutarEliminarRecojo(r: any) {
+    r._eliminando = true;
+    this.cdRef.detectChanges();
+
+    try {
+      const db = this.supabase.supabase;
+      const serie = normalizarSerie(r.codigo_qr);
+      const fechaRecojo = new Date(r.fecha_recojo).getTime();
+      const distancia = (valor: any) => Math.abs(new Date(valor).getTime() - fechaRecojo);
+      const UNA_HORA = 3600000;
+
+      // 1) Reingreso que dejó el recojo en el Historial de Ingresos. Si no se quita, el cilindro
+      //    seguiría figurando dentro de planta aunque el recojo ya no exista.
+      const { data: ingresos, error: errIngresos } = await db
+        .from('ingreso_cilindros')
+        .select('*')
+        .contains('cilindros_ingresados', JSON.stringify([{ numero_serie: serie }]))
+        .like('observacion', 'Recojo de%');
+      if (errIngresos) throw errIngresos;
+
+      const lista: any[] = ingresos || [];
+      let reingreso: any = null;
+      if (lista.some(i => i.created_at)) {
+        const cercanos = lista.filter(i => i.created_at && distancia(i.created_at) <= UNA_HORA);
+        if (cercanos.length > 0) {
+          reingreso = cercanos.reduce((a, b) => (distancia(b.created_at) < distancia(a.created_at) ? b : a));
+        }
+      } else if (lista.length > 0) {
+        reingreso = lista.reduce((a, b) => (b.id > a.id ? b : a));
+      }
+
+      if (reingreso) {
+        const { data: quitados, error } = await db
+          .from('ingreso_cilindros').delete().eq('id', reingreso.id).select('id');
+        if (error) throw error;
+        if (!quitados || quitados.length === 0) {
+          throw new Error('No se pudo quitar el reingreso del Historial de Ingresos (sin permiso).');
+        }
+      }
+
+      // 2) Orden de servicio que se generó con ese recojo (si falla no se detiene el proceso)
+      const { data: ordenes, error: errOrdenes } = await db
+        .from('ordenes_servicio')
+        .select('id, created_at')
+        .ilike('numero_serie', this.escaparIlike(serie));
+      if (!errOrdenes) {
+        const cercanas = (ordenes || []).filter((o: any) => distancia(o.created_at) <= UNA_HORA);
+        if (cercanas.length > 0) {
+          const orden = cercanas.reduce((a: any, b: any) => (distancia(b.created_at) < distancia(a.created_at) ? b : a));
+          const { error } = await db.from('ordenes_servicio').delete().eq('id', orden.id);
+          if (error) console.warn('No se pudo eliminar la orden de servicio del recojo:', error);
+        }
+      }
+
+      // 3) El recojo en sí
+      const { data: eliminado, error: errRecojo } = await db
+        .from('recojos').delete().eq('id', r.id).select('id');
+      if (errRecojo) throw errRecojo;
+      if (!eliminado || eliminado.length === 0) {
+        throw new Error('No se pudo eliminar el recojo (sin permiso).');
+      }
+
+      this.mostrarToast(`Recojo eliminado. El cilindro ${r.codigo_qr} vuelve a figurar como salido.`, 'success');
+      await this.cargarRecojosDelDia();
+    } catch (err: any) {
+      console.error('Error al eliminar el recojo:', err);
+      this.mostrarToast('No se pudo eliminar el recojo: ' + (err?.message || ''), 'danger');
+    } finally {
+      r._eliminando = false;
+      this.cdRef.detectChanges();
+    }
+  }
+
+  /** Título sobre la tabla: la fecha elegida o el texto buscado. */
+  get tituloHistorial(): string {
+    return this.terminoHistorial ? `Resultados para "${this.terminoHistorial}"` : this.fechaHistorialTexto;
+  }
+
+  /** Texto "miércoles, 11 de noviembre de 2026" del día elegido. */
+  get fechaHistorialTexto(): string {
+    if (!this.fechaHistorial) return '';
+    const [a, m, d] = this.fechaHistorial.split('-').map(Number);
+    return this.fmtFecha(new Date(a, m - 1, d));
   }
 
   // --- Picker de cilindros en salida (con clientes) ---
@@ -436,10 +675,15 @@ export class RecojoComponent {
     });
   }
 
-  /** Capacidad legible del cilindro (litros o contenido + unidad), vacío si no está registrada. */
+  /**
+   * Capacidad del cilindro = su CONTENIDO con su unidad (igual que en Ingreso y Registro de cilindros):
+   * acetileno -> kg; los demás gases -> la unidad registrada (m³ / kg). Los litros NO son la capacidad.
+   */
   capacidadTexto(cil: any): string {
-    const valor = cil?.litros || cil?.contenido;
-    return valor ? `${valor} ${cil.unidad_medida || ''}`.trim() : '';
+    if (!cil?.contenido) return '';
+    const esAcetileno = String(cil.tipo_gas || '').toUpperCase().includes('ACETILENO');
+    const unidad = esAcetileno ? 'kg' : (cil.unidad_medida || '');
+    return `${cil.contenido} ${unidad}`.trim();
   }
 
   prestamoVencido(p: any): boolean {
@@ -617,12 +861,19 @@ export class RecojoComponent {
 
     try {
       // 1) Buscar el cilindro en el inventario SOLO (sin JOIN)
-      const { data, error } = await this.supabase.supabase
-        .from('cilindros')
-        .select('*')
-        .ilike('numero_serie', this.escaparIlike(serie))
-        .limit(1)
-        .maybeSingle();
+      // La búsqueda no distingue mayúsculas/minúsculas: se prueba la serie tal cual y estandarizada
+      let data: any = null;
+      let error: any = null;
+      for (const candidato of Array.from(new Set([serie, normalizarSerie(serie)])).filter(c => !!c)) {
+        const res = await this.supabase.supabase
+          .from('cilindros')
+          .select('*')
+          .ilike('numero_serie', this.escaparIlike(candidato))
+          .limit(1)
+          .maybeSingle();
+        if (res.error) { error = res.error; break; }
+        if (res.data) { data = res.data; break; }
+      }
 
       if (error) {
         console.error('Error al buscar el cilindro:', error);
@@ -743,15 +994,25 @@ export class RecojoComponent {
       return;
     }
 
+    if (this.serviciosRecojo.some(sv => sv.clave === 'valvula' && sv.marcado && !sv.marca)) {
+      this.mostrarToast('En "Cambio de válvula" elige el tipo de marca: China o Americana.', 'warning');
+      return;
+    }
+
+    // El motivo del recojo es lo que se marcó como servicio (o "Llenado" si no se marcó ninguno)
+    this.recojo.motivo = this.textoMotivoServicio();
+
     this.cargando = true;
     this.cdRef.detectChanges();
 
-    const serie = this.recojo.codigo_qr.trim();
+    // La serie se guarda estandarizada (misma forma siempre), sin importar cómo se escribió
+    const serie = normalizarSerie(this.recojo.codigo_qr);
     const fechaRecojo = new Date();
 
     try {
       // Foto de los datos para el comprobante (antes de limpiar el formulario)
       const comprobante = await this.armarComprobante(fechaRecojo);
+      const orden = await this.armarOrdenServicio(fechaRecojo, comprobante);
 
       // RE-VERIFICACIÓN: alguien más pudo haberlo recogido desde otro celular
       // mientras tenías este formulario abierto (evita recojos duplicados).
@@ -794,8 +1055,18 @@ export class RecojoComponent {
       const nombreAlmacen = this.obtenerNombreAlmacenDestino();
       this.mostrarToast(`Recojo registrado. Cilindro de vuelta en ${nombreAlmacen}, a nombre de ${this.razonSocial}.`, 'success');
 
+      // 3) Orden de servicio automática (queda PENDIENTE para planta / almacén)
+      orden.id = await this.guardarOrdenServicio(orden);
+
       this.resetFormulario();
-      await this.ofrecerComprobante(comprobante);
+
+      // 4) El cliente firma en la pantalla para validar la confirmación
+      orden.firma = await this.pedirFirmaCliente(orden);
+      if (orden.id && orden.firma) {
+        await this.guardarFirmaOrden(orden.id, orden.firma);
+      }
+
+      await this.ofrecerComprobante(comprobante, orden);
 
     } catch (error: any) {
       console.error('Error al guardar el recojo:', error);
@@ -838,7 +1109,7 @@ export class RecojoComponent {
             numero_serie: normalizarSerie(serie),
             tipo_gas: cil.tipo_gas || '',
             registrado_por: nombreUsuario,
-            capacidad: `${cil.litros || cil.contenido || ''} ${cil.unidad_medida || ''}`.trim(),
+            capacidad: this.capacidadTexto(cil),
             // Trazabilidad de la identificación. Va aquí, en el JSONB del
             // reingreso, y no en la tabla `recojos`: esa tabla tiene columnas
             // fijas y un campo desconocido haría fallar el guardado.
@@ -933,18 +1204,39 @@ export class RecojoComponent {
     };
   }
 
-  /** Tras guardar el recojo: ofrece bajar el comprobante antes de volver al inicio. */
-  private async ofrecerComprobante(comprobante: any) {
+  /** Tras guardar el recojo: ofrece la orden de servicio y el comprobante antes de volver al inicio. */
+  private async ofrecerComprobante(comprobante: any, orden: any) {
     const alert = await this.alertController.create({
       header: 'Recojo registrado',
-      message: `El cilindro ${comprobante?.cilindro?.numero_serie || ''} regresó a ${comprobante?.almacenDestino || 'el almacén'}. ¿Deseas el comprobante de devolución en PDF?`,
+      message: `El cilindro ${comprobante?.cilindro?.numero_serie || ''} regresó a ${comprobante?.almacenDestino || 'el almacén'}. Se generó su orden de servicio.`,
       backdropDismiss: false,
       buttons: [
         {
-          text: 'Descargar comprobante PDF',
+          text: 'Orden de servicio (PDF / imprimir)',
+          handler: () => {
+            this.descargarOrdenServicio(orden);
+            return false; // deja el aviso abierto para poder cerrarlo después
+          }
+        },
+        {
+          text: 'Enviar orden por WhatsApp',
+          handler: () => {
+            this.enviarOrdenWhatsapp(orden);
+            return false;
+          }
+        },
+        {
+          text: 'Enviar orden por correo',
+          handler: () => {
+            this.enviarOrdenCorreo(orden);
+            return false;
+          }
+        },
+        {
+          text: 'Comprobante de devolución (PDF)',
           handler: () => {
             this.descargarComprobante(comprobante);
-            return false; // deja el aviso abierto para poder cerrarlo después
+            return false;
           }
         },
         {
@@ -1062,16 +1354,14 @@ export class RecojoComponent {
 
     // --- Características del cilindro ---
     seccion('CARACTERÍSTICAS DEL CILINDRO');
-    const capacidad = [
-      cil.litros ? `${cil.litros} L` : '',
-      cil.contenido ? `${cil.contenido} ${cil.tipo_gas === 'ACETILENO' ? 'kg' : (cil.unidad_medida || '')}`.trim() : ''
-    ].filter(t => t).join(' · ') || '-';
+    const capacidad = this.capacidadTexto(cil) || '-';
 
     fila('N° de serie', String(cil.numero_serie || '-'));
     fila('Tipo de gas', String(cil.tipo_gas || '-').toUpperCase());
     fila('Marca', cil.marca || '-');
     fila('Año de fabricación', cil.anio_fabricacion || '-');
     fila('Capacidad', capacidad);
+    if (cil.litros) fila('Litros', `${cil.litros} L`);
     fila('Unidad de medida', cil.unidad_medida || '-');
     fila('Peso', cil.peso ? `${cil.peso} kg` : '-');
     fila('Diámetro', cil.ancho_diametro ? `${cil.ancho_diametro} cm` : '-');
@@ -1109,14 +1399,536 @@ export class RecojoComponent {
     doc.save(`comprobante_devolucion_${nombre}.pdf`);
   }
 
+  // ===== ORDEN DE SERVICIO =====
+
+  alternarServicio(sv: { marcado: boolean; costo: any; marca: string }, marcado: boolean) {
+    sv.marcado = marcado;
+    if (!marcado) {
+      sv.costo = null;
+      sv.marca = '';
+    }
+  }
+
+  private serviciosMarcados(): { nombre: string; detalle: string; costo: number }[] {
+    return this.serviciosRecojo
+      .filter(sv => sv.marcado)
+      .map(sv => ({
+        nombre: sv.nombre,
+        detalle: sv.clave === 'valvula' ? sv.marca : '',
+        costo: Number(sv.costo) || 0
+      }));
+  }
+
+  costoTotalServicios(): number {
+    return this.serviciosMarcados().reduce((t, sv) => t + sv.costo, 0);
+  }
+
+  private textoMotivoServicio(): string {
+    const marcados = this.serviciosMarcados();
+    if (marcados.length === 0) return 'Llenado';
+    return marcados.map(sv => sv.nombre + (sv.detalle ? ` (${sv.detalle})` : '')).join(', ');
+  }
+
+  private fmtMonto(n: any): string {
+    return `S/ ${Number(n || 0).toFixed(2)}`;
+  }
+
+  /** Reúne los datos de la orden de servicio ANTES de limpiar el formulario. */
+  private async armarOrdenServicio(fecha: Date, comprobante: any): Promise<any> {
+    const cil = this.cilindroEncontrado || {};
+    const est: EstadoCilindro | undefined = cil._est;
+
+    // Contacto del cliente, para enviarle la orden por WhatsApp o correo
+    let telefono = '';
+    let email = '';
+    if (est?.clienteId) {
+      try {
+        const { data } = await this.supabase.supabase
+          .from('clientes')
+          .select('*')
+          .eq('id', est.clienteId)
+          .maybeSingle();
+        telefono = this.normalizarTelefonoPeru(String(data?.telefono || data?.celular || data?.whatsapp || ''));
+        email = String(data?.email || data?.correo || '').trim();
+      } catch (err) {
+        console.warn('No se pudo leer el contacto del cliente para la orden de servicio:', err);
+      }
+    }
+
+    const marcados = this.serviciosMarcados();
+    const servicios = marcados.length > 0 ? marcados : [{ nombre: 'Llenado', detalle: '', costo: 0 }];
+
+    return {
+      id: null as number | null,
+      fecha,
+      sucursal: this.obtenerNombreAlmacenDestino() || '-',
+      cliente: this.recojo.cliente,
+      serie: String(cil.numero_serie || this.recojo.codigo_qr).trim(),
+      servicios,
+      total: servicios.reduce((t, sv) => t + sv.costo, 0),
+      estadoCilindro: this.recojo.estado,
+      observaciones: (this.recojo.observaciones || '').trim(),
+      cilindro: { ...cil, _est: undefined, _prestamo: undefined },
+      telefono,
+      email,
+      usuario: comprobante?.usuario || '',
+      firma: null as string | null
+    };
+  }
+
+  /** Guarda la orden en `ordenes_servicio`. Si falla, el recojo igual queda bien guardado. */
+  private async guardarOrdenServicio(orden: any): Promise<number | null> {
+    try {
+      const userRes = await this.supabase.supabase.auth.getUser();
+      const { data, error } = await this.supabase.supabase
+        .from('ordenes_servicio')
+        .insert([{
+          numero_serie: orden.serie,
+          cliente: orden.cliente,
+          sucursal: orden.sucursal,
+          servicios: orden.servicios,
+          costo_total: orden.total,
+          estado: 'PENDIENTE',
+          usuario_id: userRes?.data?.user?.id || null
+        }])
+        .select('id')
+        .single();
+
+      if (error) throw error;
+      return data?.id ?? null;
+    } catch (err) {
+      console.error('El recojo se guardó, pero no se pudo guardar la orden de servicio:', err);
+      this.mostrarToast('Recojo guardado, pero no se pudo guardar la orden de servicio.', 'warning');
+      return null;
+    }
+  }
+
+  private async guardarFirmaOrden(ordenId: number, firma: string) {
+    try {
+      const { error } = await this.supabase.supabase
+        .from('ordenes_servicio')
+        .update({ firma_cliente: firma, firmado_en: new Date().toISOString() })
+        .eq('id', ordenId);
+      if (error) throw error;
+    } catch (err) {
+      console.error('No se pudo guardar la firma del cliente:', err);
+      this.mostrarToast('No se pudo guardar la firma del cliente en el sistema.', 'warning');
+    }
+  }
+
+  // ===== FIRMA DEL CLIENTE EN PANTALLA =====
+
+  pedirFirmaCliente(orden: any): Promise<string | null> {
+    this.ordenPorFirmar = orden;
+    this.hayFirma = false;
+    return new Promise(resolve => {
+      this.resolverFirma = resolve;
+      this.modalFirmaAbierta = true;
+      this.cdRef.detectChanges();
+    });
+  }
+
+  prepararCanvasFirma() {
+    this.canvasFirma = document.getElementById('canvasFirma') as HTMLCanvasElement | null;
+    this.limpiarFirma();
+  }
+
+  limpiarFirma() {
+    const c = this.canvasFirma;
+    const ctx = c?.getContext('2d');
+    if (!c || !ctx) return;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    this.hayFirma = false;
+  }
+
+  private puntoDeFirma(ev: PointerEvent) {
+    const c = this.canvasFirma!;
+    const r = c.getBoundingClientRect();
+    return {
+      x: (ev.clientX - r.left) * (c.width / r.width),
+      y: (ev.clientY - r.top) * (c.height / r.height)
+    };
+  }
+
+  iniciarTrazo(ev: PointerEvent) {
+    const ctx = this.canvasFirma?.getContext('2d');
+    if (!this.canvasFirma || !ctx) return;
+    ev.preventDefault();
+    this.canvasFirma.setPointerCapture?.(ev.pointerId);
+
+    const p = this.puntoDeFirma(ev);
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x + 0.1, p.y + 0.1);
+    ctx.stroke();
+
+    this.dibujando = true;
+    this.hayFirma = true;
+  }
+
+  trazar(ev: PointerEvent) {
+    const ctx = this.canvasFirma?.getContext('2d');
+    if (!this.dibujando || !this.canvasFirma || !ctx) return;
+    ev.preventDefault();
+    const p = this.puntoDeFirma(ev);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  }
+
+  terminarTrazo() {
+    this.dibujando = false;
+  }
+
+  confirmarFirma() {
+    if (!this.canvasFirma || !this.hayFirma) return;
+    this.cerrarModalFirma(this.canvasFirma.toDataURL('image/png'));
+  }
+
+  private cerrarModalFirma(firma: string | null) {
+    const resolver = this.resolverFirma;
+    this.resolverFirma = null;
+    this.modalFirmaAbierta = false;
+    this.dibujando = false;
+    this.cdRef.detectChanges();
+    resolver?.(firma);
+  }
+
+  alCerrarseModalFirma() {
+    if (this.resolverFirma) this.cerrarModalFirma(null);
+    this.modalFirmaAbierta = false;
+  }
+
+  // ===== ORDEN DE SERVICIO: PDF, WHATSAPP Y CORREO =====
+
+  private mensajeOrdenServicio(o: any): string {
+    const lineas = o.servicios.map((sv: any) =>
+      `   - ${sv.nombre}${sv.detalle ? ' (' + sv.detalle + ')' : ''}: ${this.fmtMonto(sv.costo)}`
+    );
+    return [
+      `ORDEN DE SERVICIO - ${this.razonSocial}`,
+      `Fecha: ${o.fecha.toLocaleDateString('es-PE')} ${this.fmtHora(o.fecha)}`,
+      `Sucursal: ${o.sucursal}`,
+      `Cliente: ${String(o.cliente || '').toUpperCase()}`,
+      `Nro. Serie: ${o.serie}`,
+      `Motivo del servicio:`,
+      ...lineas,
+      `Costo total: ${this.fmtMonto(o.total)}`
+    ].join('\n');
+  }
+
+  enviarOrdenWhatsapp(o: any) {
+    if (!o) return;
+    const texto = encodeURIComponent(this.mensajeOrdenServicio(o));
+    // Sin teléfono registrado, WhatsApp deja elegir a quién enviarlo
+    const url = o.telefono ? `https://wa.me/${o.telefono}?text=${texto}` : `https://wa.me/?text=${texto}`;
+    window.open(url, '_blank');
+  }
+
+  enviarOrdenCorreo(o: any) {
+    if (!o) return;
+    const asunto = encodeURIComponent(`Orden de servicio ${o.serie} - ${this.razonSocial}`);
+    const cuerpo = encodeURIComponent(this.mensajeOrdenServicio(o));
+    window.open(`mailto:${o.email || ''}?subject=${asunto}&body=${cuerpo}`, '_blank');
+  }
+
+  descargarOrdenServicio(o: any) {
+    const doc = this.construirPdfOrden(o);
+    if (!doc) return;
+    const nombre = String(o.serie || 'cilindro').replace(/[^a-zA-Z0-9_-]/g, '_');
+    doc.save(`orden_servicio_${nombre}.pdf`);
+  }
+
+  /**
+   * Desde el historial: reconstruye la orden de servicio de un recojo (la busca en
+   * `ordenes_servicio` por serie y por cercanía a la fecha del recojo) y la muestra
+   * en una vista previa para poder imprimirla o descargarla.
+   */
+  async verOrdenDeRecojo(r: any, event?: Event) {
+    event?.stopPropagation();
+    if (!r || r._cargandoOrden) return;
+
+    r._cargandoOrden = true;
+    this.cdRef.detectChanges();
+
+    try {
+      const fechaRecojo = new Date(r.fecha_recojo);
+      const { data, error } = await this.supabase.supabase
+        .from('ordenes_servicio')
+        .select('*')
+        .ilike('numero_serie', this.escaparIlike(String(r.codigo_qr || '').trim()));
+
+      if (error) throw error;
+
+      // La orden se guarda segundos después del recojo: se toma la más cercana (máx. 1 hora)
+      const distancia = (ord: any) => Math.abs(new Date(ord.created_at).getTime() - fechaRecojo.getTime());
+      const cercanas = (data || []).filter((ord: any) => distancia(ord) <= 3600000);
+      if (cercanas.length === 0) {
+        this.mostrarToast('Este recojo no tiene una orden de servicio guardada.', 'warning');
+        return;
+      }
+      const ord = cercanas.reduce((a: any, b: any) => (distancia(b) < distancia(a) ? b : a));
+
+      const serie = normalizarSerie(r.codigo_qr);
+      const inventario = (await this.buscarInventarioPorSeries([serie])).get(serie) || {};
+
+      const servicios = Array.isArray(ord.servicios) ? ord.servicios : [];
+      const orden = {
+        id: ord.id,
+        fecha: fechaRecojo,
+        sucursal: ord.sucursal || r._almacen || '-',
+        cliente: ord.cliente || r.cliente || '',
+        serie: ord.numero_serie || r.codigo_qr,
+        servicios,
+        total: Number(ord.costo_total) || servicios.reduce((t: number, sv: any) => t + (Number(sv.costo) || 0), 0),
+        estadoCilindro: r.estado,
+        observaciones: (r.observaciones || '').trim(),
+        cilindro: inventario,
+        usuario: '',
+        firma: ord.firma_cliente || null
+      };
+
+      this.abrirVisorPdf(orden);
+    } catch (err: any) {
+      console.error('Error al cargar la orden de servicio del recojo:', err);
+      this.mostrarToast('No se pudo cargar la orden de servicio: ' + (err?.message || ''), 'danger');
+    } finally {
+      r._cargandoOrden = false;
+      this.cdRef.detectChanges();
+    }
+  }
+
+  private abrirVisorPdf(orden: any) {
+    const doc = this.construirPdfOrden(orden);
+    if (!doc) return;
+
+    if (this.pdfBlobUrl) URL.revokeObjectURL(this.pdfBlobUrl);
+    // El visor usa data-URI (más compatible que blob:); el blob sirve para abrirlo en otra pestaña
+    this.pdfBlobUrl = URL.createObjectURL(doc.output('blob'));
+    this.pdfUrl = this.sanitizer.bypassSecurityTrustResourceUrl(doc.output('datauristring'));
+    this.ordenPdfActual = orden;
+    this.modalPdfAbierto = true;
+    this.cdRef.detectChanges();
+  }
+
+  cerrarVisorPdf() {
+    this.modalPdfAbierto = false;
+    this.pdfUrl = null;
+    if (this.pdfBlobUrl) URL.revokeObjectURL(this.pdfBlobUrl);
+    this.pdfBlobUrl = null;
+    this.ordenPdfActual = null;
+  }
+
+  /** Abre el PDF en otra pestaña: el visor del navegador permite verlo e imprimirlo desde ahí. */
+  abrirPdfNuevaPestana() {
+    if (this.pdfBlobUrl) window.open(this.pdfBlobUrl, '_blank');
+  }
+
+  imprimirPdfVisor() {
+    if (!this.pdfInlineSoportado) {
+      this.abrirPdfNuevaPestana();
+      return;
+    }
+    const visor = document.getElementById('iframePdfOrden') as HTMLIFrameElement | null;
+    try {
+      visor?.contentWindow?.focus();
+      visor?.contentWindow?.print();
+    } catch {
+      // Si el visor no deja imprimir directo, se abre el PDF en otra pestaña para imprimirlo desde ahí
+      this.abrirPdfNuevaPestana();
+    }
+  }
+
+  descargarPdfVisor() {
+    this.descargarOrdenServicio(this.ordenPdfActual);
+  }
+
+  private construirPdfOrden(o: any): jsPDF | null {
+    if (!o) return null;
+    const cil = o.cilindro || {};
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const M = 14;
+    const ANCHO = 210;
+    let y = M;
+
+    const asegurarEspacio = (alto: number) => {
+      if (y + alto > 280) {
+        doc.addPage();
+        y = M;
+      }
+    };
+
+    // --- Encabezado ---
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(15);
+    doc.text(this.razonSocial, M, y + 5);
+    doc.setFontSize(10);
+    doc.text(`Fecha: ${o.fecha.toLocaleDateString('es-PE')} ${this.fmtHora(o.fecha)}`, ANCHO - M, y + 5, { align: 'right' });
+    y += 10;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.text(`RUC: ${this.rucProveedor}`, M, y);
+    y += 7;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.text('ORDEN DE SERVICIO', M, y);
+    y += 3;
+    doc.setDrawColor(13, 148, 136);
+    doc.setLineWidth(0.6);
+    doc.line(M, y, ANCHO - M, y);
+    y += 10;
+
+    // --- Cuadro: Sucursal | Cliente | Nro. Serie | Motivo del servicio | Costo del servicio ---
+    const cols = [
+      { t: 'Sucursal', w: 28 },
+      { t: 'Cliente', w: 44 },
+      { t: 'Nro. Serie', w: 28 },
+      { t: 'Motivo del servicio', w: 52 },
+      { t: 'Costo del servicio', w: 30 }
+    ];
+    const LH = 4.6;   // alto de cada línea de texto
+    const PAD = 3;    // margen interno de las celdas
+
+    // Encabezado: el texto se parte en líneas si no cabe en su columna
+    doc.setDrawColor(100, 116, 139);
+    doc.setLineWidth(0.3);
+    doc.setFillColor(204, 251, 241);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    const encabezados: string[][] = cols.map(c => doc.splitTextToSize(c.t, c.w - PAD * 2));
+    const altoEnc = Math.max(...encabezados.map(h => h.length)) * LH + PAD * 2 - 1;
+
+    // Cuerpo: una línea por motivo, con su costo alineado a la derecha
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    const motivoLineas: string[] = [];
+    const costoLineas: string[] = [];
+    o.servicios.forEach((sv: any) => {
+      const texto = sv.nombre + (sv.detalle ? ` (${sv.detalle})` : '');
+      const partes: string[] = doc.splitTextToSize(texto, cols[3].w - PAD * 2);
+      partes.forEach((ln, i) => {
+        motivoLineas.push(ln);
+        costoLineas.push(i === 0 ? this.fmtMonto(sv.costo) : '');
+      });
+    });
+
+    const celdas: string[][] = [
+      doc.splitTextToSize(String(o.sucursal || '-'), cols[0].w - PAD * 2),
+      doc.splitTextToSize(String(o.cliente || '-').toUpperCase(), cols[1].w - PAD * 2),
+      doc.splitTextToSize(String(o.serie || '-'), cols[2].w - PAD * 2),
+      motivoLineas,
+      costoLineas
+    ];
+    const alto = Math.max(...celdas.map(c => c.length)) * LH + PAD * 2 - 1;
+
+    asegurarEspacio(altoEnc + alto + 16);
+
+    // Dibujo del encabezado (y = borde superior de la tabla)
+    let x = M;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    cols.forEach((c, i) => {
+      // El texto anterior cambia el color de relleno en el PDF: se vuelve a poner el turquesa en cada celda
+      doc.setFillColor(204, 251, 241);
+      doc.rect(x, y, c.w, altoEnc, 'FD');
+      doc.text(encabezados[i], x + PAD, y + PAD + 2.2);
+      x += c.w;
+    });
+    y += altoEnc;
+
+    // Dibujo de la fila de datos, justo debajo del encabezado
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    x = M;
+    celdas.forEach((lineas, i) => {
+      doc.rect(x, y, cols[i].w, alto);
+      if (i === 4) {
+        doc.text(lineas, x + cols[i].w - PAD, y + PAD + 2.2, { align: 'right' });
+      } else {
+        doc.text(lineas, x + PAD, y + PAD + 2.2);
+      }
+      x += cols[i].w;
+    });
+    y += alto + 8;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text(`COSTO TOTAL: ${this.fmtMonto(o.total)}`, ANCHO - M, y, { align: 'right' });
+    y += 10;
+
+    // --- Descripción detallada del cilindro ---
+    const seccion = (titulo: string) => {
+      asegurarEspacio(14);
+      doc.setFillColor(204, 251, 241);
+      doc.rect(M, y - 4.5, ANCHO - M * 2, 7, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.text(titulo, M + 2, y);
+      y += 7;
+    };
+
+    const fila = (etiqueta: string, valor: string) => {
+      const lineas: string[] = doc.splitTextToSize(valor || '-', ANCHO - M * 2 - 48);
+      asegurarEspacio(lineas.length * 5 + 2);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.text(`${etiqueta}:`, M + 2, y);
+      doc.setFont('helvetica', 'normal');
+      doc.text(lineas, M + 50, y);
+      y += lineas.length * 5 + 1;
+    };
+
+    seccion('DESCRIPCIÓN DEL CILINDRO');
+    const capacidad = this.capacidadTexto(cil) || '-';
+
+    fila('N° de serie', String(cil.numero_serie || o.serie || '-'));
+    fila('Tipo de gas', String(cil.tipo_gas || '-').toUpperCase());
+    fila('Marca', cil.marca || '-');
+    fila('Año de fabricación', cil.anio_fabricacion || '-');
+    fila('Capacidad', capacidad);
+    if (cil.litros) fila('Litros', `${cil.litros} L`);
+    fila('Color', cil.color || '-');
+    fila('Prueba hidrostática (PH)', cil.ph || '-');
+    fila('Procedencia', cil.procedencia || '-');
+    fila('Estado al recoger', o.estadoCilindro || '-');
+    if (o.observaciones) fila('Observaciones', o.observaciones);
+    if (o.usuario) fila('Registrado por', o.usuario);
+
+    // --- Firma del cliente (validación de confirmación) ---
+    asegurarEspacio(52);
+    y += 8;
+    if (o.firma) {
+      doc.addImage(o.firma, 'PNG', M + 6, y, 70, 28);
+    }
+    y += 30;
+    doc.setDrawColor(100, 116, 139);
+    doc.setLineWidth(0.3);
+    doc.line(M + 6, y, M + 78, y);
+    y += 5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.text('FIRMA DEL CLIENTE', M + 42, y, { align: 'center' });
+    y += 5;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.text('Validación de confirmación', M + 42, y, { align: 'center' });
+
+    return doc;
+  }
+
   resetFormulario() {
     this.recojo = {
       codigo_qr: '',
       cliente: '',
       estado: 'Vacío',
-      motivo: 'Recarga',
+      motivo: 'Llenado',
       observaciones: ''
     };
+    this.serviciosRecojo.forEach(sv => { sv.marcado = false; sv.costo = null; sv.marca = ''; });
     this.cilindroEncontrado = null;
     this.origenEntidadNombre = '';
     this.almacenDestinoId = null;

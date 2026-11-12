@@ -128,7 +128,7 @@
         <ion-icon name="business-outline"></ion-icon> PROPIETARIO / EMPRESA
       </label>
       <ion-item lines="none" class="custom-input-item" button="true" (click)="abrirModalClientes()">
-        <ion-input [value]="clienteSeleccionadoNombre" placeholder="SELECCIONE UN CLIENTE" readonly="true"></ion-input>
+        <ion-input [value]="clienteSeleccionadoNombre" placeholder="SELECCIONE CLIENTE O PROVEEDOR" readonly="true"></ion-input>
         <ion-icon name="chevron-down-outline" slot="end" style="color: #94a3b8;"></ion-icon>
       </ion-item>
     </div>
@@ -305,7 +305,7 @@
   <ng-template>
     <ion-header class="ion-no-border">
       <ion-toolbar class="custom-toolbar">
-        <ion-title class="brand-title">SELECCIONAR CLIENTE</ion-title>
+        <ion-title class="brand-title">SELECCIONAR PROPIETARIO</ion-title>
         <ion-buttons slot="end">
           <ion-button (click)="cerrarModalClientes()" color="danger">Cerrar</ion-button>
         </ion-buttons>
@@ -314,6 +314,16 @@
         <ion-searchbar placeholder="Buscar por RUC, DNI o Nombre..." [debounce]="150" [(ngModel)]="filtroCliente"
           (ionInput)="filtrarClientes($event)">
         </ion-searchbar>
+      </ion-toolbar>
+      <ion-toolbar class="custom-toolbar">
+        <ion-segment [value]="tipoListaPropietario" (ionChange)="cambiarTipoLista($event)">
+          <ion-segment-button value="cliente">
+            <ion-label>CLIENTES</ion-label>
+          </ion-segment-button>
+          <ion-segment-button value="proveedor">
+            <ion-label>PROVEEDORES</ion-label>
+          </ion-segment-button>
+        </ion-segment>
       </ion-toolbar>
     </ion-header>
 

@@ -180,7 +180,8 @@ export class CilindrosProveedoresPage implements OnInit {
       });
 
       // --- PROPIOS: cilindros cuyo cliente_id (propietario) es una de estas empresas ---
-      this.propiosPorEmpresa = new Map();
+      // Mapas locales: si dos cargas corren a la vez (ngOnInit + ionViewWillEnter) no se mezclan ni duplican
+      const propiosPorEmpresa: Map<number, any[]> = new Map();
       if (idsRuc.size > 0) {
         const { data: cilindros, error: errorCil } = await this.supabaseService.supabase
           .from('cilindros')
@@ -192,9 +193,9 @@ export class CilindrosProveedoresPage implements OnInit {
         } else {
           (cilindros || []).forEach((c: any) => {
             const est = estados.get(normalizarSerie(c.numero_serie));
-            const lista = this.propiosPorEmpresa.get(c.cliente_id) || [];
+            const lista = propiosPorEmpresa.get(c.cliente_id) || [];
             lista.push(this.armarFila(c, est));
-            this.propiosPorEmpresa.set(c.cliente_id, lista);
+            propiosPorEmpresa.set(c.cliente_id, lista);
           });
         }
       }
@@ -209,7 +210,7 @@ export class CilindrosProveedoresPage implements OnInit {
         }
       });
 
-      this.prestadosPorEmpresa = new Map();
+      const prestadosPorEmpresa: Map<number, any[]> = new Map();
       const todasLasSeriesPrestadas = Array.from(seriesPrestadasPorEmpresa.values()).flat();
 
       if (todasLasSeriesPrestadas.length > 0) {
@@ -233,10 +234,13 @@ export class CilindrosProveedoresPage implements OnInit {
                 return this.armarFila(c, est);
               })
               .filter(f => f !== null);
-            this.prestadosPorEmpresa.set(empresaId, filas as any[]);
+            prestadosPorEmpresa.set(empresaId, filas as any[]);
           });
         }
       }
+
+      this.propiosPorEmpresa = propiosPorEmpresa;
+      this.prestadosPorEmpresa = prestadosPorEmpresa;
 
       this.listaEmpresas = empresasRuc.map((e: any) => {
         const clienteId = clientePorRuc.get(String(e.ruc || '').trim()) ?? null;

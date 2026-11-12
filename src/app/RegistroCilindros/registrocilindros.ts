@@ -18,7 +18,10 @@ import {
   IonSearchbar,
   IonModal,
   IonHeader,
-  IonSpinner
+  IonSpinner,
+  IonSegment,
+  IonSegmentButton,
+  IonLabel
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import {
@@ -68,7 +71,10 @@ import {
     IonSelectOption,
     IonSearchbar,
     IonModal,
-    IonSpinner
+    IonSpinner,
+    IonSegment,
+    IonSegmentButton,
+    IonLabel
   ]
 })
 export class RegistroCilindrosPage {
@@ -112,6 +118,11 @@ export class RegistroCilindrosPage {
 
   // Lista original de clientes
   listaClientes: any[] = [];
+
+  // Lista de proveedores (tabla `proveedores`) y pestaña activa del modal
+  listaProveedores: any[] = [];
+  private rucsProveedores: Set<string> = new Set();
+  tipoListaPropietario: 'cliente' | 'proveedor' = 'cliente';
 
   // Copia filtrada para el buscador
   clientesFiltrados: any[] = [];
@@ -194,10 +205,89 @@ export class RegistroCilindrosPage {
 
     if (error) {
       console.error('Error al obtener clientes:', error.message);
-    } else if (data) {
-      this.listaClientes = data;
-      this.clientesFiltrados = [...this.listaClientes];
+      return;
     }
+
+    this.listaClientes = data || [];
+
+    // Los proveedores van en su propia lista (tabla `proveedores`, solo RUC)
+    const { data: proveedores, error: errProv } = await this.supabaseService.supabase
+      .from('proveedores')
+      .select('id, ruc, razon_social');
+
+    if (errProv) {
+      console.error('Error al obtener proveedores:', errProv.message);
+    }
+
+    this.listaProveedores = (proveedores || []).map((p: any) => ({
+      id: null,
+      es_proveedor: true,
+      nombre_razon_social: p.razon_social,
+      tipo_documento: 'RUC',
+      num_documento: p.ruc
+    }));
+    this.rucsProveedores = new Set(this.listaProveedores.map(p => String(p.num_documento || '').trim()));
+
+    this.aplicarFiltroPropietarios();
+  }
+
+  // Muestra solo la lista de la pestaña activa y aplica lo escrito en el buscador.
+  // Un proveedor que ya fue creado en `clientes` no se repite en la pestaña Clientes.
+  private aplicarFiltroPropietarios() {
+    const base = this.tipoListaPropietario === 'proveedor'
+      ? this.listaProveedores
+      : this.listaClientes.filter(c => !this.rucsProveedores.has(String(c.num_documento || '').trim()));
+
+    const termino = (this.filtroCliente || '').toLowerCase().trim();
+    this.clientesFiltrados = !termino
+      ? [...base]
+      : base.filter(c => {
+          const nombre = (c.nombre_razon_social || '').toLowerCase();
+          const doc = c.num_documento ? String(c.num_documento).toLowerCase() : '';
+          return nombre.includes(termino) || doc.includes(termino);
+        });
+  }
+
+  cambiarTipoLista(event: any) {
+    this.tipoListaPropietario = event.detail.value === 'proveedor' ? 'proveedor' : 'cliente';
+    this.aplicarFiltroPropietarios();
+  }
+
+  // El propietario del cilindro se guarda en `cilindros.cliente_id` (tabla `clientes`).
+  // Si se elige un proveedor que aún no está en `clientes`, se crea ahí con su RUC.
+  private async obtenerOCrearClienteDeProveedor(proveedor: any): Promise<any | null> {
+    const ruc = String(proveedor.num_documento || '').trim();
+
+    const { data: existente, error: errBuscar } = await this.supabaseService.supabase
+      .from('clientes')
+      .select('id')
+      .eq('num_documento', ruc)
+      .limit(1)
+      .maybeSingle();
+
+    if (errBuscar) {
+      alert('No se pudo verificar el proveedor: ' + errBuscar.message);
+      return null;
+    }
+    if (existente) return existente.id;
+
+    const { data: creado, error: errCrear } = await this.supabaseService.supabase
+      .from('clientes')
+      .insert([{
+        nombre_razon_social: proveedor.nombre_razon_social,
+        tipo_documento: 'RUC',
+        num_documento: ruc
+      }])
+      .select('id')
+      .single();
+
+    if (errCrear || !creado) {
+      alert('No se pudo registrar el proveedor como propietario: ' + (errCrear?.message || ''));
+      return null;
+    }
+
+    await this.cargarClientes();
+    return creado.id;
   }
 
   async cargarCilindroParaEdicion(id: string) {
@@ -354,25 +444,15 @@ export class RegistroCilindrosPage {
   }
 
   filtrarClientes(event: any) {
-    const termino = (event.detail.value || '').toLowerCase().trim();
-    this.filtroCliente = termino;
-
-    if (!termino) {
-      this.clientesFiltrados = [...this.listaClientes];
-      return;
-    }
-
-    this.clientesFiltrados = this.listaClientes.filter(c => {
-      const nombre = (c.nombre_razon_social || '').toLowerCase();
-      const doc = c.num_documento ? String(c.num_documento).toLowerCase() : '';
-      return nombre.includes(termino) || doc.includes(termino);
-    });
+    this.filtroCliente = (event.detail.value || '').toLowerCase().trim();
+    this.aplicarFiltroPropietarios();
   }
 
   abrirModalClientes() {
     // Siempre se abre con la lista completa, tanto al registrar como al editar
     this.filtroCliente = '';
-    this.clientesFiltrados = [...this.listaClientes];
+    this.tipoListaPropietario = 'cliente';
+    this.aplicarFiltroPropietarios();
     this.modalClientesAbierto = true;
   }
 
@@ -380,8 +460,14 @@ export class RegistroCilindrosPage {
     this.modalClientesAbierto = false;
   }
 
-  seleccionarCliente(cliente: any) {
-    this.cilindro.clienteId = cliente.id;
+  async seleccionarCliente(cliente: any) {
+    let clienteId = cliente.id;
+    if (cliente.es_proveedor) {
+      clienteId = await this.obtenerOCrearClienteDeProveedor(cliente);
+      if (!clienteId) return;
+    }
+
+    this.cilindro.clienteId = clienteId;
     this.clienteSeleccionadoNombre = cliente.nombre_razon_social.toUpperCase();
     this.cerrarModalClientes();
     this.cdRef.detectChanges();
@@ -499,7 +585,7 @@ export class RegistroCilindrosPage {
 
     this.clienteSeleccionadoNombre = '';
     this.filtroCliente = '';
-    this.clientesFiltrados = [...this.listaClientes];
+    this.aplicarFiltroPropietarios();
 
     this.serieDuplicada = false;
     this.cilindroExistente = null;
