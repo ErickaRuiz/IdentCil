@@ -459,3 +459,147 @@ ion-button.btn-historial-oscuro {
     }
   }
 }
+
+/* ===== Rango de fechas ===== */
+.rango-fechas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+/* ===== Cilindros de la entidad por tipo de gas ===== */
+.panel-gases {
+  .panel-titulo {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    font-weight: 800;
+    color: #0f172a;
+    margin-bottom: 10px;
+  }
+
+  .panel-total {
+    background: #e6f7ef;
+    color: #00A859;
+    font-weight: 800;
+    border-radius: 999px;
+    padding: 2px 10px;
+    flex-shrink: 0;
+  }
+
+  .panel-vacio {
+    text-align: center;
+    padding: 12px 6px;
+    color: #94a3b8;
+    font-weight: 600;
+    font-size: 0.85rem;
+  }
+
+  .grupo-gas {
+    padding: 10px 0;
+    border-top: 1px solid #e2e8f0;
+
+    .grupo-gas-cabecera {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .grupo-gas-cantidad {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #64748b;
+    }
+
+    .grupo-gas-series {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .serie-chip {
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 3px 9px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #0f172a;
+    }
+  }
+}
+
+/* ===== Cilindros devueltos (letras rojas) ===== */
+.panel-devueltos {
+  --background: #fef2f2;
+  background: #fef2f2;
+  border: 1.5px solid #fecaca;
+
+  .devueltos-titulo {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.9rem;
+    font-weight: 800;
+    color: #b91c1c;
+
+    ion-icon {
+      font-size: 1.2rem;
+      flex-shrink: 0;
+    }
+  }
+
+  .devueltos-rango {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #dc2626;
+    margin: 2px 0 10px;
+  }
+
+  .devueltos-vacio {
+    text-align: center;
+    padding: 10px 6px;
+    color: #dc2626;
+    font-weight: 600;
+    font-size: 0.85rem;
+  }
+
+  .devueltos-grupo {
+    padding-top: 8px;
+    border-top: 1px solid #fecaca;
+    margin-top: 6px;
+  }
+
+  .devueltos-gas {
+    font-size: 0.78rem;
+    font-weight: 800;
+    color: #b91c1c;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    margin-bottom: 4px;
+  }
+
+  .devuelto-fila {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 0;
+    color: #b91c1c;
+
+    .devuelto-serie {
+      font-size: 0.9rem;
+      font-weight: 800;
+    }
+
+    .devuelto-detalle {
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-align: right;
+    }
+  }
+}

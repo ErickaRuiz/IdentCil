@@ -33,7 +33,7 @@ import {
   searchOutline,
   qrCodeOutline,
   trashOutline,
-  checkmarkDoneOutline, checkmarkOutline, cameraOutline, flaskOutline, addCircleOutline, closeCircleOutline, chevronForwardOutline, timeOutline
+  checkmarkDoneOutline, checkmarkOutline, cameraOutline, flaskOutline, addCircleOutline, closeCircleOutline, chevronForwardOutline, timeOutline, alertCircleOutline
 } from 'ionicons/icons';
 import { IonList, IonSearchbar } from "@ionic/angular";
 
@@ -94,6 +94,18 @@ export class IngresoPage implements OnInit {
   marcaSeleccionada: string = '';
   capacidadSeleccionada: string = '';
 
+  // --- Rango de fechas para revisar los ingresos y devoluciones de la entidad elegida ---
+  fechaInicio: string = this.fechaISO(this.sumarDias(new Date(), -30));
+  fechaFin: string = this.fechaISO(new Date());
+
+  // Cilindros de la entidad (cliente o proveedor) dentro del rango, agrupados por tipo de gas
+  gruposIngresos: { gas: string; items: { serie: string; fecha: string; almacen: string }[] }[] = [];
+  gruposDevueltos: { gas: string; items: { serie: string; fecha: string; almacen: string }[] }[] = [];
+  totalIngresos: number = 0;
+  totalDevueltos: number = 0;
+  cargandoMovimientos: boolean = false;
+  private consultaMovimientos: number = 0;
+
   // --- Modo edición: se llega desde el Historial con ?editar=<id> ---
   modoEdicion: boolean = false;
   ingresoEditandoId: any = null;
@@ -110,7 +122,7 @@ export class IngresoPage implements OnInit {
     private route: ActivatedRoute,
     private identificacionFoto: IdentificacionFotoService
   ) {
-    addIcons({ arrowBackOutline, timeOutline, searchOutline, chevronForwardOutline, cameraOutline, checkmarkDoneOutline, addCircleOutline, trashOutline, closeCircleOutline, flaskOutline, qrCodeOutline, checkmarkOutline });
+    addIcons({ arrowBackOutline, timeOutline, alertCircleOutline, searchOutline, chevronForwardOutline, cameraOutline, checkmarkDoneOutline, addCircleOutline, trashOutline, closeCircleOutline, flaskOutline, qrCodeOutline, checkmarkOutline });
   }
 
 
@@ -251,6 +263,7 @@ export class IngresoPage implements OnInit {
     this.entidadSeleccionadaId = null;
     this.listaEntidades = [];
     this.entidadesFiltradas = [];
+    this.cargarMovimientosEntidad();
 
     if (this.propiedad === 'ELECTRAMETAL') return;
 
@@ -362,6 +375,7 @@ export class IngresoPage implements OnInit {
     await this.onPropiedadChange();
     if (this.duenoTipo !== 'ELECTRAMETAL') {
       this.entidadSeleccionadaId = entidadId;
+      this.cargarMovimientosEntidad();
     }
   }
 
@@ -813,9 +827,133 @@ export class IngresoPage implements OnInit {
     this.serieActual = '';
     this.metodoIdentificacion = 'manual';
     this.trazaIAActual = null;
+    this.cargarMovimientosEntidad();
   }
 
+  // ===== RANGO DE FECHAS: INGRESOS Y DEVOLUCIONES DE LA ENTIDAD =====
 
+  private sumarDias(fecha: Date, dias: number): Date {
+    const d = new Date(fecha);
+    d.setDate(d.getDate() + dias);
+    return d;
+  }
+
+  // Fecha local en formato AAAA-MM-DD (el que usa el selector de fecha)
+  private fechaISO(fecha: Date): string {
+    const mes = String(fecha.getMonth() + 1).padStart(2, '0');
+    const dia = String(fecha.getDate()).padStart(2, '0');
+    return `${fecha.getFullYear()}-${mes}-${dia}`;
+  }
+
+  alCambiarRangoFechas() {
+    this.cargarMovimientosEntidad();
+  }
+
+  /**
+   * Al elegir el cliente (o proveedor) busca sus ingresos dentro del rango de fechas y
+   * los separa por tipo de gas. Cada tipo de gas lleva su propia lista de series.
+   * Los ingresos con estado DEVOLUCION forman el bloque rojo de cilindros devueltos.
+   */
+  async cargarMovimientosEntidad() {
+    const consulta = ++this.consultaMovimientos;
+
+    this.gruposIngresos = [];
+    this.gruposDevueltos = [];
+    this.totalIngresos = 0;
+    this.totalDevueltos = 0;
+
+    if (this.propiedad === 'ELECTRAMETAL' || !this.entidadSeleccionadaId) {
+      this.cargandoMovimientos = false;
+      this.cdRef.detectChanges();
+      return;
+    }
+
+    if (!this.fechaInicio || !this.fechaFin) return;
+
+    if (this.fechaInicio > this.fechaFin) {
+      this.mostrarToast('La fecha "Desde" no puede ser mayor que la fecha "Hasta".', 'warning');
+      return;
+    }
+
+    this.cargandoMovimientos = true;
+    this.cdRef.detectChanges();
+
+    try {
+      const desde = new Date(`${this.fechaInicio}T00:00:00`).toISOString();
+      const hasta = new Date(`${this.fechaFin}T23:59:59.999`).toISOString();
+
+      const { data, error } = await this.supabaseService.supabase
+        .from('ingreso_cilindros')
+        .select('id, created_at, estado, almacen_id, cilindros_ingresados')
+        .eq('cliente_id', this.entidadSeleccionadaId)
+        .gte('created_at', desde)
+        .lte('created_at', hasta)
+        .order('created_at', { ascending: false })
+        .limit(500);
+
+      // Si mientras tanto se eligió otra entidad u otro rango, se descarta esta respuesta
+      if (consulta !== this.consultaMovimientos) return;
+      if (error) throw error;
+
+      const ingresos: { serie: string; gas: string; fecha: string; almacen: string }[] = [];
+      const devueltos: { serie: string; gas: string; fecha: string; almacen: string }[] = [];
+
+      (data || []).forEach((fila: any) => {
+        let lista: any = fila.cilindros_ingresados;
+        if (typeof lista === 'string') {
+          try { lista = JSON.parse(lista); } catch { lista = []; }
+        }
+        if (!Array.isArray(lista)) return;
+
+        const almacen = this.listaAlmacenes.find((a: any) => a.id === fila.almacen_id)?.nombre || '';
+        const esDevolucion = String(fila.estado || '').toUpperCase() === 'DEVOLUCION';
+
+        lista.forEach((c: any) => {
+          const serie = normalizarSerie(c?.numero_serie ?? c?.numeroSerie ?? c?.serie ?? (typeof c === 'string' ? c : ''));
+          if (!serie) return;
+          const gas = String(c?.tipo_gas ?? c?.tipoGas ?? '').trim().toUpperCase() || 'SIN REGISTRAR';
+          const item = { serie, gas, fecha: fila.created_at, almacen };
+          ingresos.push(item);
+          if (esDevolucion) devueltos.push(item);
+        });
+      });
+
+      this.gruposIngresos = this.agruparPorGas(ingresos);
+      this.gruposDevueltos = this.agruparPorGas(devueltos);
+      this.totalIngresos = this.gruposIngresos.reduce((t, g) => t + g.items.length, 0);
+      this.totalDevueltos = this.gruposDevueltos.reduce((t, g) => t + g.items.length, 0);
+    } catch (err: any) {
+      if (consulta !== this.consultaMovimientos) return;
+      console.error('Error al cargar los ingresos y devoluciones de la entidad:', err);
+      this.mostrarToast('No se pudieron cargar los ingresos y devoluciones del rango.', 'danger');
+    } finally {
+      if (consulta === this.consultaMovimientos) {
+        this.cargandoMovimientos = false;
+        this.cdRef.detectChanges();
+      }
+    }
+  }
+
+  // Un grupo por tipo de gas; dentro de cada uno, cada serie aparece una sola vez (con su movimiento más reciente)
+  private agruparPorGas(filas: { serie: string; gas: string; fecha: string; almacen: string }[]) {
+    const porGas = new Map<string, Map<string, { serie: string; fecha: string; almacen: string }>>();
+
+    filas.forEach(f => {
+      const series = porGas.get(f.gas) || new Map();
+      const previo = series.get(f.serie);
+      if (!previo || f.fecha > previo.fecha) {
+        series.set(f.serie, { serie: f.serie, fecha: f.fecha, almacen: f.almacen });
+      }
+      porGas.set(f.gas, series);
+    });
+
+    return Array.from(porGas.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([gas, series]) => ({
+        gas,
+        items: Array.from(series.values()).sort((a, b) => b.fecha.localeCompare(a.fecha))
+      }));
+  }
 
   private async mostrarToast(mensaje: string, color: string = 'primary') {
     const toast = await this.toastCtrl.create({
@@ -882,6 +1020,7 @@ export class IngresoPage implements OnInit {
   seleccionarEntidadModal(entidad: any) {
     this.entidadSeleccionadaId = entidad.id;
     this.modalAbierto = false;
+    this.cargarMovimientosEntidad();
   }
 
   // Muestra el nombre formateado en el input principal

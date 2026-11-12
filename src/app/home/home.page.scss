@@ -415,12 +415,41 @@ p {
 /* Colores por gas (compartidos por sugerencias y resultado) */
 .sugerencia-row,
 .resultado {
-  &.gas-oxigeno   { --gas-color: #16a34a; --gas-text: #15803d; --gas-bg: #dcfce7; }
-  &.gas-acetileno { --gas-color: #dc2626; --gas-text: #b91c1c; --gas-bg: #fee2e2; }
-  &.gas-argon     { --gas-color: #92400e; --gas-text: #78350f; --gas-bg: #f1e2d3; }
-  &.gas-nitrogeno { --gas-color: #eab308; --gas-text: #854d0e; --gas-bg: #fef9c3; }
-  &.gas-co2       { --gas-color: #6b7280; --gas-text: #374151; --gas-bg: #e5e7eb; }
-  &.gas-mezcla    { --gas-color: #f97316; --gas-text: #9a3412; --gas-bg: linear-gradient(135deg, #fed7aa 0%, #fef08a 100%); }
+  &.gas-oxigeno {
+    --gas-color: #16a34a;
+    --gas-text: #15803d;
+    --gas-bg: #dcfce7;
+  }
+
+  &.gas-acetileno {
+    --gas-color: #dc2626;
+    --gas-text: #b91c1c;
+    --gas-bg: #fee2e2;
+  }
+
+  &.gas-argon {
+    --gas-color: #92400e;
+    --gas-text: #78350f;
+    --gas-bg: #f1e2d3;
+  }
+
+  &.gas-nitrogeno {
+    --gas-color: #eab308;
+    --gas-text: #854d0e;
+    --gas-bg: #fef9c3;
+  }
+
+  &.gas-co2 {
+    --gas-color: #6b7280;
+    --gas-text: #374151;
+    --gas-bg: #e5e7eb;
+  }
+
+  &.gas-mezcla {
+    --gas-color: #f97316;
+    --gas-text: #9a3412;
+    --gas-bg: linear-gradient(135deg, #fed7aa 0%, #fef08a 100%);
+  }
 }
 
 /* Resultado de la búsqueda */
@@ -493,7 +522,7 @@ p {
     background: #f1f5f9;
     color: #475569;
 
-    > ion-icon {
+    >ion-icon {
       font-size: 30px;
       flex-shrink: 0;
     }
@@ -511,10 +540,25 @@ p {
       line-height: 1.2;
     }
 
-    &.dentro { background: #dcfce7; color: #166534; }
-    &.fuera  { background: #ffedd5; color: #9a3412; }
-    &.sin    { background: #f1f5f9; color: #475569; }
-    &.consultando { background: #f1f5f9; color: #64748b; }
+    &.dentro {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    &.fuera {
+      background: #ffedd5;
+      color: #9a3412;
+    }
+
+    &.sin {
+      background: #f1f5f9;
+      color: #475569;
+    }
+
+    &.consultando {
+      background: #f1f5f9;
+      color: #64748b;
+    }
   }
 
   .res-estado-cil {
@@ -527,7 +571,7 @@ p {
     background: #f1f5f9;
     color: #475569;
 
-    > ion-icon {
+    >ion-icon {
       font-size: 26px;
       flex-shrink: 0;
     }
@@ -547,9 +591,20 @@ p {
       line-height: 1.2;
     }
 
-    &.est-lleno { background: #dcfce7; color: #166534; }
-    &.est-vacio { background: #e2e8f0; color: #334155; }
-    &.est-otro  { background: #fef3c7; color: #92400e; }
+    &.est-lleno {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    &.est-vacio {
+      background: #e2e8f0;
+      color: #334155;
+    }
+
+    &.est-otro {
+      background: #fef3c7;
+      color: #92400e;
+    }
   }
 
   .res-propietario {
@@ -564,7 +619,7 @@ p {
     color: #475569;
     font-size: 0.8rem;
 
-    > ion-icon {
+    >ion-icon {
       font-size: 22px;
       flex-shrink: 0;
       color: #64748b;
@@ -760,6 +815,11 @@ p {
       &:active {
         background: #15803d;
       }
+    }
+
+    &.proveedor-recojo {
+      background-color: rgba(14, 165, 233, 0.15);
+      color: #0ea5e9;
     }
   }
 }

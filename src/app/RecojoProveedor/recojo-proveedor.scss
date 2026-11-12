@@ -1,0 +1,367 @@
+$verde: #177c4d;
+$verde-claro: #dcfce7;
+$texto: #0f172a;
+$gris: #64748b;
+$borde: #e2e8f0;
+
+.toolbar-verde {
+  --background: #{$verde};
+  --color: #fff;
+  ion-back-button { --color: #fff; }
+  ion-title { font-weight: 800; font-size: 1.1rem; }
+}
+
+.bg-light { --background: #f8fafc; }
+
+/* Campos: separación uniforme */
+.campo {
+  display: block;
+  margin-bottom: 14px;
+  --highlight-color-focused: #{$verde};
+  
+  /* Asegura que el texto seleccionado tenga buen padding cuando no usa label flotante */
+  --padding-top: 14px;
+  --padding-bottom: 14px;
+}
+
+.empresa-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+
+  h2 { margin: 0; font-size: 14px; font-weight: 800; color: $texto; }
+  p  { margin: 2px 0 0; font-size: 12px; color: $gris; }
+  img { max-width: 55px; max-height: 40px; object-fit: contain; }
+}
+
+/* Avance */
+.stepper {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  position: relative;
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 13px;
+    left: 12%;
+    right: 12%;
+    height: 2px;
+    background: $borde;
+  }
+
+  .step {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+
+    .step-dot {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #fff;
+      border: 2px solid $borde;
+      color: $gris;
+      font-size: 12px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .step-label { font-size: 11px; font-weight: 700; color: $gris; }
+
+    &.activo .step-dot { border-color: $verde; color: $verde; }
+    &.activo .step-label { color: $verde; }
+    &.hecho .step-dot { background: $verde; border-color: $verde; color: #fff; }
+  }
+}
+
+/* Tarjetas */
+.card {
+  background: #fff;
+  border: 1px solid $borde;
+  border-radius: 14px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
+  padding: 16px;
+  margin-bottom: 14px;
+}
+
+.card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  font-size: 1rem;
+  font-weight: 800;
+  color: $texto;
+
+  .num {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: $verde;
+    color: #fff;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+.divisor { height: 1px; background: $borde; margin: 16px 0; }
+
+.box-titulo {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: $gris;
+  margin-bottom: 8px;
+}
+
+/* Condiciones */
+.condiciones-box {
+  background: #f0fdf4;
+  border: 1.5px solid #bbf7d0;
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .box-titulo { color: #15803d; margin-bottom: 0; }
+  ion-checkbox { font-size: 0.9rem; font-weight: 700; color: $texto; --size: 20px; --checkbox-background-checked: #{$verde}; --border-color-checked: #{$verde}; }
+}
+
+/* Búsqueda */
+.search-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+
+  ion-input { flex: 1; --highlight-color-focused: #{$verde}; }
+
+  .btn-cuadro {
+    margin: 0;
+    height: 56px;
+    width: 56px;
+    --border-radius: 8px;
+    --padding-start: 0;
+    --padding-end: 0;
+  }
+}
+
+/* Ficha del cilindro */
+.ficha {
+  margin-top: 14px;
+  padding: 14px;
+  background: #f8fafc;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+
+  .ficha-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+    strong { font-size: 1rem; color: $texto; }
+  }
+}
+
+.owner-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  color: #334155;
+
+  span { font-size: 0.68rem; font-weight: 800; letter-spacing: 0.4px; opacity: 0.7; }
+  strong { font-size: 0.95rem; }
+  small { font-size: 0.78rem; font-weight: 600; }
+
+  &.owner-ELECTRAMETAL { background: $verde-claro; color: #15803d; }
+  &.owner-CLIENTE { background: #e0f2fe; color: #0369a1; }
+  &.owner-PROVEEDOR { background: #fef9c3; color: #854d0e; }
+  &.owner-SIN_DEFINIR { background: #fee2e2; color: #b91c1c; }
+
+  .owner-linea {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+
+    .owner-nombre { flex: 1; min-width: 0; font-size: 0.85rem; font-weight: 800; text-transform: uppercase; }
+    .owner-doc { flex-shrink: 0; font-size: 0.78rem; font-weight: 800; white-space: nowrap; }
+  }
+}
+
+.gas-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  background: $verde-claro;
+  color: #15803d;
+  text-align: center;
+
+  &.gas-oxigeno { background: #dcfce7; color: #15803d; }
+  &.gas-acetileno { background: #fee2e2; color: #b91c1c; }
+  &.gas-estargor { background: #fef3c7; color: #78350f; }
+  &.gas-nitrogeno { background: #fef9c3; color: #a16207; }
+  &.gas-co2 { background: #e2e8f0; color: #334155; }
+}
+
+/* Botones */
+.btn-verde {
+  --background: #{$verde};
+  --color: #fff;
+  --border-radius: 10px;
+  height: 46px;
+  font-weight: 800;
+  margin: 4px 0 0;
+}
+
+/* Lista */
+.lista-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  h4 { margin: 0; font-size: 14px; font-weight: 800; color: #334155; }
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 12px;
+
+  .chip { font-size: 11.5px; font-weight: 800; padding: 4px 10px; border-radius: 999px; }
+  .chip-lleno { background: $verde-claro; color: #15803d; }
+  .chip-vacio { background: #fee2e2; color: #b91c1c; }
+  .chip-verif { background: #ede9fe; color: #5b21b6; }
+}
+
+.fila {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid $borde;
+  border-left: 4px solid $verde;
+  border-radius: 10px;
+  background: #fff;
+
+  &.vacio { border-left-color: #dc2626; }
+  &.ok { background: #f0fdf4; }
+
+  .fila-num {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: $verde-claro;
+    color: #15803d;
+    font-size: 12px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .fila-info {
+    flex: 1;
+    min-width: 0;
+    strong { display: block; font-size: 14px; color: $texto; }
+    small { font-size: 11.5px; color: $gris; font-weight: 600; }
+  }
+
+  .txt-lleno { color: #15803d; font-weight: 800; }
+  .txt-vacio { color: #b91c1c; font-weight: 800; }
+
+  ion-checkbox { --size: 22px; --checkbox-background-checked: #{$verde}; --border-color-checked: #{$verde}; }
+  ion-button { margin: 0; }
+}
+
+.icono-ok { font-size: 24px; color: #15803d; flex-shrink: 0; &.grande { font-size: 36px; } }
+
+/* Transporte */
+.estado-badge {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  color: #334155;
+
+  span { font-size: 0.68rem; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; opacity: 0.7; }
+  strong { font-size: 0.9rem; }
+
+  &.estado-CARGADO { background: #fef9c3; color: #854d0e; }
+  &.estado-EN_RUTA { background: #e0f2fe; color: #0369a1; }
+  &.estado-DESPERFECTO { background: #fee2e2; color: #b91c1c; }
+  &.estado-EN_VERIFICACION { background: #ede9fe; color: #5b21b6; }
+  &.estado-COMPLETADO { background: $verde-claro; color: #15803d; }
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  ion-button { margin: 0; }
+}
+
+.aviso {
+  padding: 12px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  p { margin: 0; font-size: 0.82rem; line-height: 1.4; color: #475569; }
+  ion-button { margin: 0; }
+
+  &.aviso-rojo { background: #fef2f2; border: 1.5px solid #fecaca; }
+  &.aviso-lila { background: #f5f3ff; border: 1.5px solid #ddd6fe; }
+  &.aviso-verde {
+    background: #f0fdf4;
+    border: 1.5px solid #bbf7d0;
+    align-items: center;
+    text-align: center;
+    p { color: #15803d; font-weight: 700; }
+  }
+}
+
+/* Bitácora */
+.bitacora {
+  margin-top: 16px;
+  padding: 12px;
+  background: #f8fafc;
+  border: 1px solid $borde;
+  border-radius: 10px;
+
+  .log {
+    display: flex;
+    gap: 8px;
+    font-size: 0.8rem;
+    padding: 6px 0;
+    border-bottom: 1px dashed $borde;
+    color: #334155;
+
+    &:last-child { border-bottom: 0; }
+    &.alerta { color: #b91c1c; font-weight: 700; }
+    .log-hora { font-weight: 800; white-space: nowrap; }
+  }
+}

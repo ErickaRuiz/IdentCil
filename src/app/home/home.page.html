@@ -38,7 +38,8 @@
       <div class="rec-head-icon"><ion-icon name="notifications-outline"></ion-icon></div>
       <div>
         <h3>Recordatorios de préstamos</h3>
-        <span>{{ recordatorios.length }} {{ recordatorios.length === 1 ? 'cliente por avisar' : 'clientes por avisar' }}</span>
+        <span>{{ recordatorios.length }} {{ recordatorios.length === 1 ? 'cliente por avisar' : 'clientes por avisar'
+          }}</span>
       </div>
     </div>
 
@@ -134,7 +135,8 @@
           <div>
             <span class="ub-etiqueta">Dentro de planta</span>
             <strong>{{ r.almacenNombre || 'Sin almacén asignado' }}</strong>
-            <span class="ub-fecha" *ngIf="r.fecha">{{ r.viaTransferencia ? 'Transferido el' : 'Ingresó el' }} {{ r.fecha }}</span>
+            <span class="ub-fecha" *ngIf="r.fecha">{{ r.viaTransferencia ? 'Transferido el' : 'Ingresó el' }} {{ r.fecha
+              }}</span>
           </div>
         </ng-container>
 
@@ -287,6 +289,16 @@
       </ion-card-content>
     </ion-card>
 
+    <ion-card class="module-card" (click)="navegarA('/recojo-proveedor')">
+      <ion-card-content>
+        <div class="icon-wrapper proveedor-recojo">
+          <ion-icon name="storefront-outline"></ion-icon>
+        </div>
+        <h3>Recojo de Proveedor</h3>
+        <p>Retiro y control de cilindros en proveedores</p>
+      </ion-card-content>
+    </ion-card>
+
     <ion-card class="module-card" (click)="navegarA('/listaclientes')">
       <ion-card-content>
         <div class="icon-wrapper clientes">
@@ -296,6 +308,8 @@
         <p>Ver, editar o eliminar registros de clientes</p>
       </ion-card-content>
     </ion-card>
+
+
 
     <ion-card class="module-card" (click)="navegarA('/historial-cilindro')">
       <ion-card-content>
