@@ -5,14 +5,14 @@
         <ion-icon slot="icon-only" name="arrow-back-outline"></ion-icon>
       </ion-button>
     </ion-buttons>
-    <ion-title>{{ modoEdicion ? 'Editar Salida' : 'Salida de Cilindros' }}</ion-title>
+    <ion-title>{{ modoEdicion ? 'Editar Despacho' : 'Despacho de Cilindros' }}</ion-title>
   </ion-toolbar>
 </ion-header>
 
 <ion-content class="ion-padding bg-light">
   <ion-button expand="block" class="btn-historial-oscuro" (click)="irAHistorialSalidas()" *ngIf="!modoEdicion">
     <ion-icon name="time-outline" slot="start"></ion-icon>
-    Historial de Salidas
+    Historial de Despachos
   </ion-button>
 
   <ion-card class="custom-card header-card">
@@ -50,13 +50,23 @@
       <!-- DUEÑO DEL CILINDRO -->
       <div *ngIf="cilindroEncontrado" style="background: #fff7f8; border: 1.5px solid #fecdd3; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px;">
         <div style="font-size: 0.68rem; font-weight: 800; color: #e11d48; text-transform: uppercase; letter-spacing: 0.5px;">
-          Dueño del cilindro
+          Dueño del cilindro<ng-container *ngIf="duenoCilindroTipo"> · {{ duenoCilindroTipo }}</ng-container>
         </div>
         <div style="font-size: 0.95rem; font-weight: 800; color: #0f172a; line-height: 1.2; margin-top: 2px;">
           {{ duenoCilindroNombre }}
         </div>
         <div *ngIf="duenoCilindroDocumento" style="font-size: 0.75rem; color: #64748b; margin-top: 2px;">
           {{ duenoCilindroDocumento }}
+        </div>
+
+        <!-- Condición del despacho según de quién es el cilindro (solo cuando el destino es un cliente) -->
+        <div *ngIf="tipoDespachoActual === 'ASIGNACION'"
+          style="display: inline-block; margin-top: 8px; background: #ffe4e8; color: #be123c; font-weight: 800; font-size: 0.72rem; padding: 4px 10px; border-radius: 999px;">
+          ASIGNACIÓN · cilindro de ELECTRAMETAL (solo se asigna lleno)
+        </div>
+        <div *ngIf="tipoDespachoActual === 'DEVOLUCION'"
+          style="display: inline-block; margin-top: 8px; background: #dbeafe; color: #1d4ed8; font-weight: 800; font-size: 0.72rem; padding: 4px 10px; border-radius: 999px;">
+          DEVOLUCIÓN · cilindro {{ duenoCilindroTipo === 'PROVEEDOR' ? 'del proveedor' : 'del cliente' }}
         </div>
       </div>
 
@@ -88,28 +98,17 @@
         </div>
       </div>
 
-      <!-- Almacén Destino (opcional: solo si el cilindro se transfiere a otro almacén) -->
-      <div class="full-field">
-        <ion-item fill="outline" class="custom-select">
-          <ion-label position="stacked">Almacén Destino (si aplica)</ion-label>
-          <ion-select [(ngModel)]="almacenDestinoId" (ionChange)="onAlmacenDestinoChange()" interface="popover" placeholder="Sin transferencia de almacén">
-            <ion-select-option *ngFor="let alm of listaAlmacenes" [value]="alm.id">
-              {{ alm.nombre }}
-            </ion-select-option>
-          </ion-select>
-        </ion-item>
-      </div>
+      <!-- (Se quitó "Almacén Destino": los cilindros de Electrametal o de clientes ya no se transfieren desde el despacho) -->
 
-      <!-- Préstamo: por horas o por días, con avisos programados y garantía opcional -->
-      <div class="full-field">
+      <!-- Préstamo: solo para cilindros de ELECTRAMETAL (Asignación). Por horas o por días, con o sin garantía. Es obligatorio elegir. -->
+      <div class="full-field" *ngIf="mostrarPrestamo">
         <div class="prestamo-box">
           <div class="prestamo-title">
             <ion-icon name="calendar-outline"></ion-icon>
-            Préstamo
+            Préstamo (obligatorio)
           </div>
 
           <div class="prestamo-modos">
-            <button type="button" class="modo-btn" [class.activo]="modoPrestamo === 'NINGUNO'" (click)="elegirModoPrestamo('NINGUNO')">Sin préstamo</button>
             <button type="button" class="modo-btn" [class.activo]="modoPrestamo === 'HORAS'" (click)="elegirModoPrestamo('HORAS')">Por horas</button>
             <button type="button" class="modo-btn" [class.activo]="modoPrestamo === 'DIAS'" (click)="elegirModoPrestamo('DIAS')">Por días</button>
           </div>
@@ -147,11 +146,15 @@
             </div>
           </ng-container>
 
-          <!-- Garantía: monto que dejan a cuenta -->
-          <button type="button" class="garantia-toggle" [class.activo]="conGarantia" (click)="alternarGarantia()">
+          <!-- Garantía: hay que elegir con o sin garantía (obligatorio) -->
+          <div class="prestamo-title" style="margin-top: 14px; margin-bottom: 6px;">
             <ion-icon name="cash-outline"></ion-icon>
-            {{ conGarantia ? 'Con garantía (monto a cuenta)' : 'Agregar garantía (monto a cuenta)' }}
-          </button>
+            Garantía (obligatorio)
+          </div>
+          <div class="prestamo-modos">
+            <button type="button" class="modo-btn" [class.activo]="decisionGarantia === 'NO'" (click)="elegirGarantia(false)">Sin garantía</button>
+            <button type="button" class="modo-btn" [class.activo]="decisionGarantia === 'SI'" (click)="elegirGarantia(true)">Con garantía (monto a cuenta)</button>
+          </div>
 
           <div class="garantia-campos" *ngIf="conGarantia">
             <div class="garantia-fila">
@@ -261,12 +264,9 @@
       </ion-modal>
 
       <ion-item fill="outline" class="custom-select">
-        <ion-label position="stacked">Estado al Despachar</ion-label>
-        <ion-select [(ngModel)]="estado" interface="popover">
-          <ion-select-option value="LLENO">LLENO</ion-select-option>
-          <ion-select-option value="VACIO">VACIO</ion-select-option>
-          <ion-select-option value="P.H.">Prueba Hidrostática (P.H.)</ion-select-option>
-          <ion-select-option value="CAMBIO_VALVULA">Cambio de Válvula</ion-select-option>
+        <ion-label position="stacked">Estado al Despachar (obligatorio)</ion-label>
+        <ion-select [(ngModel)]="estado" interface="popover" placeholder="Seleccione el estado">
+          <ion-select-option *ngFor="let op of opcionesEstado" [value]="op.valor">{{ op.etiqueta }}</ion-select-option>
         </ion-select>
       </ion-item>
 
@@ -285,12 +285,12 @@
     <ion-card-content>
 
 
-      <!-- Botón de Guardar Salida -->
+      <!-- Botón de Guardar Despacho -->
       <ion-button color="danger" expand="block" class="btn-guardar-rojo ion-margin-top" (click)="guardarSalida()" [disabled]="cargando">
         <ion-spinner *ngIf="cargando" name="crescent"></ion-spinner>
         <span *ngIf="!cargando">
           <ion-icon name="exit-outline" slot="start"></ion-icon>
-          {{ modoEdicion ? 'Guardar Cambios' : 'Registrar Salida' }} ({{ listaCilindros.length }})
+          {{ modoEdicion ? 'Guardar Cambios' : 'Registrar Despacho' }} ({{ listaCilindros.length }})
         </span>
       </ion-button>
     </ion-card-content>
@@ -347,9 +347,9 @@
         </div>
       </div>
 
-      <!-- PROYECCIÓN DEL MOVIMIENTO DE SALIDA -->
+      <!-- PROYECCIÓN DEL MOVIMIENTO DE DESPACHO -->
       <div class="salida-preview-box ion-margin-top">
-        <span class="label-salida">NUEVO DESTINO Y SALIDA EN TIEMPO REAL</span>
+        <span class="label-salida">NUEVO DESTINO Y DESPACHO EN TIEMPO REAL</span>
         <div class="dest-tag">
           <ion-icon name="person-add-outline"></ion-icon>
           <span><strong>Se entrega a:</strong> {{ obtenerNombreEntidadSeleccionada() || 'Seleccione un destino arriba'
@@ -360,28 +360,23 @@
           <span><strong>Dirección:</strong> {{ obtenerDireccionEntidadSeleccionada() || (destinoSeleccionadoId ? 'Sin dirección registrada' : 'Seleccione un destino arriba') }}</span>
         </div>
         <div class="dest-tag">
-          <ion-icon name="business-outline"></ion-icon>
-          <span><strong>Almacén destino:</strong> {{ obtenerNombreAlmacenDestino() || 'Sin transferencia (sale de
-            planta)' }}</span>
-        </div>
-        <div class="dest-tag">
           <ion-icon name="time-outline"></ion-icon>
-          <span><strong>Fecha/Hora salida:</strong> {{ fechaSalidaActual | date:'dd/MM/yyyy hh:mm:ss a' }}</span>
+          <span><strong>Fecha/Hora de despacho:</strong> {{ fechaSalidaActual | date:'dd/MM/yyyy hh:mm:ss a' }}</span>
         </div>
       </div>
 
       <!-- BOTÓN DE AGREGAR CON ESTILO ROJO OSCURO -->
       <ion-button expand="block" class="btn-agregar-lista ion-margin-top" (click)="agregarCilindroALista()">
         <ion-icon name="add-circle-outline" slot="start"></ion-icon>
-        AGREGAR A LA LISTA DE SALIDA
+        AGREGAR A LA LISTA DE DESPACHO
       </ion-button>
     </ion-card-content>
   </ion-card>
 
-  <!-- Lista de Cilindros Preparados para Salida -->
+  <!-- Lista de Cilindros Preparados para Despacho -->
   <div class="list-container" *ngIf="listaCilindros.length > 0">
     <div class="list-header">
-      <h3>Cilindros Listos para Salir ({{ listaCilindros.length }})</h3>
+      <h3>Cilindros Listos para Despachar ({{ listaCilindros.length }})</h3>
     </div>
 
     <ion-card class="cylinder-item-card" *ngFor="let item of listaCilindros; let i = index">
@@ -400,6 +395,9 @@
           <span class="tag" [ngClass]="obtenerClaseBadgeGas(item.tipoGas)">
             {{ item.tipoGas }}
           </span> <span class="tag tag-estado" [attr.data-estado]="item.estado">{{ item.estado }}</span>
+          <span class="tag" *ngIf="etiquetaDespacho(item.propietario)"
+            [style.background]="item.propietario === 'ELECTRAMETAL' ? '#ffe4e8' : '#dbeafe'"
+            [style.color]="item.propietario === 'ELECTRAMETAL' ? '#be123c' : '#1d4ed8'">{{ etiquetaDespacho(item.propietario) }}</span>
         </div>
 
         <div class="route-box">

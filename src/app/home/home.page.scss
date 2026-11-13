@@ -133,6 +133,11 @@ p {
       background-color: rgba(234, 179, 8, 0.15);
       color: #ca8a04;
     }
+
+    &.proveedor-recojo {
+      background-color: rgba(14, 165, 233, 0.15);
+      color: #0ea5e9;
+    }
   }
 
   h3 {
@@ -815,11 +820,6 @@ p {
       &:active {
         background: #15803d;
       }
-    }
-
-    &.proveedor-recojo {
-      background-color: rgba(14, 165, 233, 0.15);
-      color: #0ea5e9;
     }
   }
 }

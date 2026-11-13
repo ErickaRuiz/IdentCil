@@ -167,15 +167,23 @@
         </div>
       </div>
 
-      <!-- Propietario -->
+      <!-- Propietario (cliente o proveedor) -->
       <div class="res-propietario">
-        <ion-icon name="business-outline"></ion-icon>
-        <div>
-          <span class="ub-etiqueta">Propietario</span>
-          <strong>{{ (r.cilindro.clientes?.nombre_razon_social || 'SIN PROPIETARIO') | uppercase }}</strong>
-          <span>{{ r.cilindro.clientes?.tipo_documento || 'DOC' }}: {{ r.cilindro.clientes?.num_documento || '-'
-            }}</span>
-        </div>
+        <ng-container *ngIf="obtenerPropietario(r.cilindro) as p; else sinPropietario">
+          <ion-icon [name]="p.icono"></ion-icon>
+          <div>
+            <span class="ub-etiqueta">Propietario · {{ p.tipo }}</span>
+            <strong>{{ (p.nombre || 'SIN NOMBRE') | uppercase }}</strong>
+            <span>{{ p.docTipo }}: {{ p.docNumero }}</span>
+          </div>
+        </ng-container>
+        <ng-template #sinPropietario>
+          <ion-icon name="business-outline"></ion-icon>
+          <div>
+            <span class="ub-etiqueta">Propietario</span>
+            <strong>SIN PROPIETARIO</strong>
+          </div>
+        </ng-template>
       </div>
 
       <!-- Datos del cilindro -->

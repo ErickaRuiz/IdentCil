@@ -365,3 +365,341 @@ $borde: #e2e8f0;
     .log-hora { font-weight: 800; white-space: nowrap; }
   }
 }
+
+/* Recojos en curso */
+.hint { margin: 0 0 12px; font-size: 0.8rem; line-height: 1.4; color: $gris; }
+
+.en-curso {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid $borde;
+  border-left: 4px solid $verde;
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+
+  .en-curso-info {
+    flex: 1;
+    min-width: 0;
+    strong { display: block; font-size: 13px; color: $texto; }
+    small { font-size: 11.5px; color: $gris; font-weight: 600; }
+  }
+
+  .en-curso-estado {
+    flex-shrink: 0;
+    font-size: 0.68rem;
+    font-weight: 800;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #334155;
+
+    &.estado-CARGADO { background: #fef9c3; color: #854d0e; }
+    &.estado-EN_RUTA { background: #e0f2fe; color: #0369a1; }
+    &.estado-DESPERFECTO { background: #fee2e2; color: #b91c1c; }
+    &.estado-EN_VERIFICACION { background: #ede9fe; color: #5b21b6; }
+  }
+}
+
+.recojo-chip {
+  display: inline-block;
+  margin-bottom: 12px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: $verde-claro;
+  color: #15803d;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.bitacora .log .log-texto { flex: 1; }
+.link-mapa { margin-left: 6px; font-weight: 800; color: #0369a1; text-decoration: underline; white-space: nowrap; }
+
+/* ═════ Lista de recojos ═════ */
+.btn-nuevo { margin: 0 0 14px; }
+
+.btn-volver { margin: 0 0 8px -8px; font-weight: 800; }
+
+.hint-centro { text-align: center; margin: 10px 0 0; }
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 14px;
+  background: #e2e8f0;
+  border-radius: 12px;
+
+  button {
+    flex: 1;
+    padding: 10px 8px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: $gris;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+
+    &.activa { background: #fff; color: $verde; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1); }
+  }
+}
+
+.item-recojo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 8px;
+  border: 1px solid $borde;
+  border-left: 4px solid $verde;
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+
+  .item-info {
+    flex: 1;
+    min-width: 0;
+    strong { display: block; font-size: 13px; color: $texto; }
+    small { display: block; font-size: 11.5px; color: $gris; font-weight: 600; margin-top: 2px; }
+  }
+
+  .item-estado {
+    flex-shrink: 0;
+    max-width: 42%;
+    font-size: 0.68rem;
+    font-weight: 800;
+    text-align: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #334155;
+
+    &.estado-PENDIENTE { background: #f1f5f9; color: #334155; }
+    &.estado-CARGADO { background: #fef9c3; color: #854d0e; }
+    &.estado-EN_RUTA { background: #e0f2fe; color: #0369a1; }
+    &.estado-DESPERFECTO { background: #fee2e2; color: #b91c1c; }
+    &.estado-EN_VERIFICACION { background: #ede9fe; color: #5b21b6; }
+  }
+
+  .item-conteo {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    align-items: flex-end;
+
+    .chip { font-size: 11px; font-weight: 800; padding: 3px 10px; border-radius: 999px; }
+    .chip-lleno { background: $verde-claro; color: #15803d; }
+    .chip-vacio { background: #fee2e2; color: #b91c1c; }
+  }
+
+  &.item-hist { border-left-color: #94a3b8; }
+
+  .item-acciones {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .btn-eliminar,
+  .btn-comprobante {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+
+    ion-icon { font-size: 1.15rem; }
+    &:disabled { opacity: 0.5; }
+  }
+
+  .btn-eliminar {
+    background: #fee2e2;
+    color: #b91c1c;
+    &:active { background: #fecaca; }
+  }
+
+  .btn-comprobante {
+    background: #f1f5f9;
+    color: #0f172a;
+    &:active { background: #e2e8f0; }
+  }
+}
+
+/* Calendario del historial */
+.filtro-fecha {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: #fff;
+  border: 1px solid $borde;
+  border-radius: 12px;
+
+  label { font-size: 12px; font-weight: 800; color: $gris; }
+
+  .input-fecha {
+    flex: 1;
+    min-width: 140px;
+    padding: 9px 10px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 8px;
+    background: #f8fafc;
+    color: $texto;
+    font-size: 14px;
+    font-weight: 700;
+    font-family: inherit;
+
+    &:focus { outline: none; border-color: $verde; }
+  }
+
+  ion-button { margin: 0; }
+}
+
+/* ═════ Vista previa del reporte (igual en celular, tablet y laptop) ═════ */
+.modal-reporte {
+  --width: 100%;
+  --height: 100%;
+}
+
+@media (min-width: 768px) {
+  .modal-reporte {
+    --width: 760px;
+    --max-width: 95vw;
+    --height: 92vh;
+    --border-radius: 14px;
+  }
+}
+
+.hoja {
+  background: #fff;
+  color: #000;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 13px;
+  line-height: 1.4;
+
+  .hoja-cab {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1.5px solid #000;
+
+    strong { display: block; font-size: 14px; }
+    small { font-size: 12px; }
+
+    .hoja-num {
+      flex-shrink: 0;
+      text-align: center;
+      padding: 6px 10px;
+      border: 1.5px solid #000;
+      span { display: block; font-size: 10px; font-weight: 800; }
+      strong { font-size: 14px; }
+    }
+  }
+
+  .hoja-titulo { margin: 14px 0 12px; text-align: center; font-size: 14px; font-weight: 800; }
+
+  .hoja-datos {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 10px 16px;
+    margin-bottom: 12px;
+
+    div { font-size: 13px; word-break: break-word; }
+    span { display: block; font-size: 10px; font-weight: 800; text-transform: uppercase; }
+  }
+
+  .hoja-etapas {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 8px;
+    padding: 8px;
+    margin-bottom: 14px;
+    border: 1px solid #000;
+
+    div { font-size: 11.5px; }
+    span { display: block; font-size: 10px; font-weight: 800; text-transform: uppercase; }
+  }
+
+  .hoja-sub { margin: 14px 0 6px; font-size: 12px; font-weight: 800; }
+
+  .hoja-tabla {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+
+    table { width: 100%; min-width: 560px; border-collapse: collapse; }
+    th, td { border: 1px solid #000; padding: 5px 6px; text-align: left; font-size: 12px; vertical-align: top; }
+    th { font-size: 11px; font-weight: 800; background: #f1f5f9; }
+  }
+
+  .hoja-totales {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 24px;
+    margin: 12px 0 0;
+  }
+
+  .hoja-incidencia { margin: 0 0 4px; font-size: 12px; }
+
+  .hoja-firmas {
+    display: flex;
+    justify-content: space-around;
+    gap: 16px;
+    margin-top: 44px;
+
+    div {
+      flex: 1;
+      max-width: 240px;
+      padding-top: 6px;
+      border-top: 1px solid #000;
+      text-align: center;
+      font-size: 11px;
+    }
+  }
+}
+
+.acciones-reporte {
+  display: flex;
+  gap: 10px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  background: #fff;
+  border-top: 1px solid $borde;
+
+  ion-button { flex: 1; margin: 0; height: 46px; font-weight: 800; --border-radius: 10px; }
+}
+
+/* Fecha y hora de cada etapa */
+.etapas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+
+  div {
+    flex: 1 1 28%;
+    min-width: 90px;
+    padding: 6px 10px;
+    background: #fff;
+    border: 1px solid $borde;
+    border-radius: 8px;
+
+    span { display: block; font-size: 0.64rem; font-weight: 800; letter-spacing: 0.4px; color: $gris; text-transform: uppercase; }
+    strong { font-size: 12px; color: $texto; }
+  }
+}

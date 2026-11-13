@@ -40,7 +40,6 @@ import { BarcodeScanner } from '@capacitor-mlkit/barcode-scanning';
 import { MENSAJE_ESCANER_DESCARGANDO, prepararEscanerQR } from '../services/escaner-qr';
 import { SupabaseService } from '../services/supabase';
 import { obtenerEstado, cargarEstados, estaDentro, haSalido, normalizarSerie, EstadoCilindro } from '../services/cilindro-estado';
-import { IonModal, IonTitle } from "@ionic/angular";
 
 interface ResultadoCilindro {
   cilindro: any;
@@ -71,7 +70,7 @@ interface RecordatorioPrestamo {
   templateUrl: './home.page.html',
   styleUrls: ['./home.page.scss'],
   standalone: true,
-  imports: [IonTitle, IonModal, 
+  imports: [
     CommonModule,
     FormsModule,
     IonHeader,
@@ -114,7 +113,8 @@ export class HomePage implements OnInit, OnDestroy {
     numero_serie, tipo_gas, marca, anio_fabricacion, unidad_medida,
     peso, ancho_diametro, largo_altura, litros, contenido, color, ph,
     procedencia,
-    clientes ( nombre_razon_social, tipo_documento, num_documento )
+    clientes ( nombre_razon_social, tipo_documento, num_documento ),
+    proveedores ( razon_social, ruc )
   `;
 
   constructor(
@@ -133,6 +133,12 @@ export class HomePage implements OnInit, OnDestroy {
   ionViewWillEnter() {
     this.obtenerDatosUsuario();
     this.iniciarRecordatorios();
+
+    // Si había un cilindro buscado, se vuelve a consultar para traer los datos actualizados
+    // (por ejemplo, después de editar un proveedor en otra pantalla)
+    if ((this.serieBusqueda || '').trim() && (this.resultado || this.sugerencias.length > 0)) {
+      this.buscarCilindro();
+    }
   }
 
   ionViewWillLeave() {
@@ -534,6 +540,9 @@ export class HomePage implements OnInit, OnDestroy {
     this.resultado = { cilindro, situacion: 'CONSULTANDO', almacenNombre: null, destino: null, fecha: null, estadoCilindro: null };
     this.cdr.detectChanges();
 
+    // Si el propietario es un proveedor guardado en `clientes`, se marca como PROVEEDOR (sin bloquear la pantalla)
+    this.resolverTipoPropietario(cilindro).then(() => this.cdr.detectChanges()).catch(() => { });
+
     try {
       const serie = normalizarSerie(cilindro.numero_serie);
 
@@ -584,6 +593,52 @@ export class HomePage implements OnInit, OnDestroy {
     } finally {
       this.cdr.detectChanges();
     }
+  }
+
+  // Al registrar un cilindro, el propietario se guarda en `cilindros.cliente_id`; si se eligió un proveedor,
+  // este se copia a `clientes` con su RUC. Aquí se compara ese RUC con la tabla `proveedores` para mostrar el tipo real.
+  private async resolverTipoPropietario(cilindro: any): Promise<void> {
+    const cli = cilindro?.clientes;
+    if (!cli || cilindro?.proveedores || cilindro.__esProveedor !== undefined) return;
+    const ruc = String(cli.num_documento || '').trim();
+    if (!ruc) { cilindro.__esProveedor = false; return; }
+
+    const { data } = await this.supabaseService.supabase
+      .from('proveedores')
+      .select('ruc, razon_social')
+      .eq('ruc', ruc)
+      .limit(1)
+      .maybeSingle();
+    cilindro.__esProveedor = !!data;
+    // El nombre vigente es el de `proveedores` (el de `clientes` es una copia de cuando se registró el cilindro)
+    cilindro.__nombreProveedor = data?.razon_social || null;
+  }
+
+  // Propietario del cilindro: puede ser un CLIENTE o un PROVEEDOR
+  obtenerPropietario(cilindro: any): { tipo: string; nombre: string; docTipo: string; docNumero: string; icono: string } | null {
+    const cli = cilindro?.clientes;
+    const prov = cilindro?.proveedores;
+
+    if (cli) {
+      const esProv = !!cilindro.__esProveedor;
+      return {
+        tipo: esProv ? 'PROVEEDOR' : 'CLIENTE',
+        nombre: (esProv && cilindro.__nombreProveedor) || cli.nombre_razon_social || '',
+        docTipo: cli.tipo_documento || 'DOC',
+        docNumero: cli.num_documento || '-',
+        icono: esProv ? 'storefront-outline' : 'business-outline'
+      };
+    }
+    if (prov) {
+      return {
+        tipo: 'PROVEEDOR',
+        nombre: prov.razon_social || '',
+        docTipo: 'RUC',
+        docNumero: prov.ruc || '-',
+        icono: 'storefront-outline'
+      };
+    }
+    return null;
   }
 
   // Busca en los ingresos el más reciente que contiene esta serie y devuelve el estado

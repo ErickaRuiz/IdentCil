@@ -66,6 +66,16 @@ export class RegistroProveedorPage implements OnInit {
   proveedorId: string | null = null;
   esEdicion: boolean = false;
 
+  // Nombre con el que estaba guardado el proveedor al abrir la edición
+  private razonSocialOriginal: string = '';
+
+  // Tablas/columnas donde el NOMBRE del proveedor se guardó como texto.
+  // Si el nombre aparece copiado en otro lugar, agrégalo aquí.
+  private readonly TABLAS_CON_NOMBRE_PROVEEDOR: { tabla: string; columna: string }[] = [
+    { tabla: 'cilindros', columna: 'procedencia' }
+    // { tabla: 'ingreso_cilindros', columna: 'proveedor' },
+  ];
+
   proveedor = {
     ruc: '',
     razon_social: '',
@@ -126,6 +136,7 @@ export class RegistroProveedorPage implements OnInit {
           email: data.email || '',
           medio_alerta: data.medio_alerta || 'WHATSAPP'
         };
+        this.razonSocialOriginal = data.razon_social || '';
       }
     } catch (error: any) {
       console.error('Error al cargar proveedor:', error);
@@ -195,7 +206,17 @@ export class RegistroProveedorPage implements OnInit {
           .eq('id', this.proveedorId);
 
         if (error) throw error;
-        this.mostrarToast('Proveedor actualizado correctamente', 'success');
+
+        // Si cambió el nombre, se actualiza en todos los registros donde estaba copiado
+        const propagado = await this.propagarCambioNombre(this.razonSocialOriginal, datos.razon_social);
+        this.razonSocialOriginal = datos.razon_social;
+
+        this.mostrarToast(
+          propagado
+            ? 'Proveedor actualizado correctamente'
+            : 'Proveedor guardado, pero no se pudo actualizar el nombre en todos los registros',
+          propagado ? 'success' : 'warning'
+        );
       } else {
         // Evita registrar dos veces el mismo RUC
         const { data: existente, error: errorBusqueda } = await this.supabaseService.supabase
@@ -227,6 +248,30 @@ export class RegistroProveedorPage implements OnInit {
       this.cargando = false;
       this.cdr.detectChanges();
     }
+  }
+
+  // Reemplaza el nombre anterior por el nuevo en todas las tablas indicadas
+  private async propagarCambioNombre(anterior: string, nuevo: string): Promise<boolean> {
+    const ant = (anterior || '').trim();
+    const nue = (nuevo || '').trim();
+    if (!ant || !nue || ant === nue) return true;
+
+    // Escapa % _ y la barra invertida para comparar el texto exacto (sin distinguir mayúsculas)
+    const patron = ant.replace(/[\\%_]/g, m => '\\' + m);
+    let todoOk = true;
+
+    for (const { tabla, columna } of this.TABLAS_CON_NOMBRE_PROVEEDOR) {
+      const { error } = await this.supabaseService.supabase
+        .from(tabla)
+        .update({ [columna]: nue })
+        .ilike(columna, patron);
+
+      if (error) {
+        console.error(`No se pudo actualizar ${tabla}.${columna}:`, error.message);
+        todoOk = false;
+      }
+    }
+    return todoOk;
   }
 
   verLista() {

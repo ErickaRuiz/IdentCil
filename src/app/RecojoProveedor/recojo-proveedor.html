@@ -9,7 +9,7 @@
 
 <ion-content class="ion-padding bg-light">
 
-  <!-- Empresa + avance -->
+  <!-- Empresa -->
   <div class="empresa-bar">
     <div>
       <h2>{{ razonSocial }}</h2>
@@ -18,206 +18,423 @@
     <img src="assets/icon/logo_ele.png" alt="Logo" />
   </div>
 
-  <div class="stepper">
-    <div class="step" *ngFor="let p of pasos; let i = index" [class.activo]="i === pasoActual"
-      [class.hecho]="i < pasoActual">
-      <span class="step-dot">
-        <ion-icon *ngIf="i < pasoActual" name="checkmark"></ion-icon>
-        <ng-container *ngIf="i >= pasoActual">{{ i + 1 }}</ng-container>
-      </span>
-      <span class="step-label">{{ p }}</span>
-    </div>
-  </div>
+  <!-- ═════════════ VISTA 1: LISTA DE RECOJOS ═════════════ -->
+  <ng-container *ngIf="vista === 'lista'">
 
-  <!-- ═════ 1. Proveedor y cilindros ═════ -->
-  <section class="card">
-    <h3 class="card-title"><span class="num">1</span> Recojo en el proveedor</h3>
+    <ion-button expand="block" class="btn-verde btn-nuevo" (click)="nuevoRecojo()">
+      <ion-icon name="add-circle-outline" slot="start"></ion-icon>
+      Nuevo recojo
+    </ion-button>
 
-    <ion-select class="campo" fill="outline" placeholder="Seleccione el proveedor" [(ngModel)]="proveedorSeleccionadoId"
-      [disabled]="registroBloqueado" interface="popover">
-      <ion-select-option *ngFor="let prov of listaProveedores" [value]="prov.id">
-        {{ prov.razon_social }} ({{ prov.ruc }})
-      </ion-select-option>
-    </ion-select>
-
-    <div class="condiciones-box">
-      <span class="box-titulo">CONDICIONES DEL ENVÍO (una o más)</span>
-      <ion-checkbox [(ngModel)]="condicionesEnvio.llenado" labelPlacement="end" justify="start"
-        [disabled]="registroBloqueado">Llenado</ion-checkbox>
-      <ion-checkbox [(ngModel)]="condicionesEnvio.ph" labelPlacement="end" justify="start"
-        [disabled]="registroBloqueado">Prueba Hidrostática (P.H.)</ion-checkbox>
-      <ion-checkbox [(ngModel)]="condicionesEnvio.cambioValvula" labelPlacement="end" justify="start"
-        [disabled]="registroBloqueado">Cambio de Válvula</ion-checkbox>
+    <div class="tabs">
+      <button type="button" [class.activa]="tabLista === 'curso'" (click)="seleccionarTab('curso')">
+        En curso ({{ recojosEnCurso.length }})
+      </button>
+      <button type="button" [class.activa]="tabLista === 'historial'" (click)="seleccionarTab('historial')">
+        Historial
+      </button>
     </div>
 
-    <ng-container *ngIf="!registroBloqueado">
-      <div class="divisor"></div>
+    <!-- En curso -->
+    <ng-container *ngIf="tabLista === 'curso'">
+      <p class="hint" *ngIf="recojosEnCurso.length === 0">
+        No hay recojos en curso. Presione “Nuevo recojo” para empezar uno.
+      </p>
 
-      <div class="search-row">
-        <ion-input fill="outline" placeholder="Número de serie" [(ngModel)]="serieBusqueda"
-          (keyup.enter)="buscarCilindro()"></ion-input>
-        <ion-button class="btn-cuadro" color="success" (click)="buscarCilindro()" [disabled]="buscando">
-          <ion-icon slot="icon-only" name="search-outline"></ion-icon>
+      <div class="item-recojo" *ngFor="let r of recojosEnCurso" (click)="abrirRecojo(r, r.numero)">
+        <div class="item-info">
+          <strong>Recojo N° {{ r.numero }} · {{ r.proveedor }}</strong>
+          <small>Inició {{ r.fecha | date:'dd/MM/yyyy hh:mm a' }} · hace {{ tiempoTranscurrido(r.fecha) }}</small>
+        </div>
+        <span class="item-estado" [ngClass]="'estado-' + r.estado">{{ r.etiqueta }}</span>
+        <div class="item-acciones">
+          <button type="button" class="btn-comprobante" aria-label="Descargar reporte" [disabled]="generandoPdfId === r.id"
+            (click)="descargarComprobante(r, $event, r.numero)">
+            <ion-icon name="document-text-outline"></ion-icon>
+          </button>
+        </div>
+      </div>
+    </ng-container>
+
+    <!-- Historial -->
+    <ng-container *ngIf="tabLista === 'historial'">
+      <div class="filtro-fecha">
+        <label for="fechaHistorial">Día</label>
+        <input id="fechaHistorial" type="date" class="input-fecha" [ngModel]="fechaHistorial"
+          (ngModelChange)="cambiarFecha($event)" [max]="hoyISO" />
+        <ion-button size="small" fill="outline" color="success" (click)="irAHoy()">Hoy</ion-button>
+        <ion-button size="small" fill="clear" color="medium" (click)="verTodosHistorial()">Ver todos</ion-button>
+      </div>
+
+      <p class="hint" *ngIf="cargandoHistorial">Cargando historial...</p>
+      <p class="hint" *ngIf="!cargandoHistorial && historial.length === 0">
+        {{ fechaHistorial ? 'No hay recojos terminados en el día elegido.' : 'Todavía no hay recojos terminados.' }}
+      </p>
+
+      <div class="item-recojo item-hist" *ngFor="let h of historial" (click)="abrirRecojo(h, h.numero)">
+        <div class="item-info">
+          <strong>Recojo N° {{ h.numero }} · {{ h.proveedor }}</strong>
+          <small>
+            <ng-container *ngIf="h.almacen">{{ h.almacen }} · </ng-container>
+            Ingresó {{ h.ingreso | date:'dd/MM/yyyy hh:mm a' }}
+          </small>
+          <small>Duración: {{ tiempoTranscurrido(h.inicio, h.ingreso) }}</small>
+        </div>
+        <div class="item-conteo">
+          <span class="chip chip-lleno">Llenos {{ h.llenos }}</span>
+          <span class="chip chip-vacio">Vacíos {{ h.vacios }}</span>
+        </div>
+        <div class="item-acciones">
+          <button type="button" class="btn-comprobante" aria-label="Descargar comprobante" [disabled]="generandoPdfId === h.id"
+            (click)="descargarComprobante(h, $event, h.numero)">
+            <ion-icon name="document-text-outline"></ion-icon>
+          </button>
+          <button type="button" class="btn-eliminar" aria-label="Eliminar recojo" [disabled]="eliminandoId === h.id"
+            (click)="eliminarRecojo(h, $event, h.numero)">
+            <ion-icon name="trash-outline"></ion-icon>
+          </button>
+        </div>
+      </div>
+    </ng-container>
+
+  </ng-container>
+
+  <!-- ═════════════ VISTA 2: UN RECOJO ═════════════ -->
+  <ng-container *ngIf="vista === 'recojo'">
+
+    <ion-button fill="clear" size="small" color="success" class="btn-volver" (click)="volverALista()">
+      <ion-icon name="arrow-back-outline" slot="start"></ion-icon>
+      Volver a la lista
+    </ion-button>
+
+    <div class="stepper">
+      <div class="step" *ngFor="let p of pasos; let i = index" [class.activo]="i === pasoActual"
+        [class.hecho]="i < pasoActual">
+        <span class="step-dot">
+          <ion-icon *ngIf="i < pasoActual" name="checkmark"></ion-icon>
+          <ng-container *ngIf="i >= pasoActual">{{ i + 1 }}</ng-container>
+        </span>
+        <span class="step-label">{{ p }}</span>
+      </div>
+    </div>
+
+    <div class="recojo-chip" *ngIf="recojoId">
+      Recojo N° {{ numeroRecojo }}
+      <ng-container *ngIf="estadoTransporte !== 'COMPLETADO'"> · hace {{ tiempoTranscurrido(fechasEtapas.creado) }}</ng-container>
+      <ng-container *ngIf="estadoTransporte === 'COMPLETADO'"> · duró {{ tiempoTranscurrido(fechasEtapas.creado, fechasEtapas.ingreso) }}</ng-container>
+    </div>
+
+    <!-- Fecha y hora de cada etapa -->
+    <div class="etapas" *ngIf="fechasEtapas.creado">
+      <div><span>Inicio</span><strong>{{ fechasEtapas.creado | date:'dd/MM hh:mm a' }}</strong></div>
+      <div *ngIf="fechasEtapas.carga"><span>Carga</span><strong>{{ fechasEtapas.carga | date:'dd/MM hh:mm a' }}</strong></div>
+      <div *ngIf="fechasEtapas.traslado"><span>Salida</span><strong>{{ fechasEtapas.traslado | date:'dd/MM hh:mm a' }}</strong></div>
+      <div *ngIf="fechasEtapas.llegada"><span>Llegada</span><strong>{{ fechasEtapas.llegada | date:'dd/MM hh:mm a' }}</strong></div>
+      <div *ngIf="fechasEtapas.ingreso"><span>Ingreso</span><strong>{{ fechasEtapas.ingreso | date:'dd/MM hh:mm a' }}</strong></div>
+    </div>
+
+    <!-- ═════ 1. Proveedor y cilindros ═════ -->
+    <section class="card">
+      <h3 class="card-title"><span class="num">1</span> Recojo en el proveedor</h3>
+
+      <ion-select class="campo" fill="outline" placeholder="Seleccione el proveedor" [(ngModel)]="proveedorSeleccionadoId"
+        [disabled]="registroBloqueado" interface="popover">
+        <ion-select-option *ngFor="let prov of listaProveedores" [value]="prov.id">
+          {{ prov.razon_social }} ({{ prov.ruc }})
+        </ion-select-option>
+      </ion-select>
+
+      <div class="condiciones-box">
+        <span class="box-titulo">CONDICIONES DEL ENVÍO (una o más)</span>
+        <ion-checkbox [(ngModel)]="condicionesEnvio.llenado" labelPlacement="end" justify="start"
+          [disabled]="registroBloqueado">Llenado</ion-checkbox>
+        <ion-checkbox [(ngModel)]="condicionesEnvio.ph" labelPlacement="end" justify="start"
+          [disabled]="registroBloqueado">Prueba Hidrostática (P.H.)</ion-checkbox>
+        <ion-checkbox [(ngModel)]="condicionesEnvio.cambioValvula" labelPlacement="end" justify="start"
+          [disabled]="registroBloqueado">Cambio de Válvula</ion-checkbox>
+      </div>
+
+      <ng-container *ngIf="!registroBloqueado">
+        <div class="divisor"></div>
+
+        <div class="search-row">
+          <ion-input fill="outline" placeholder="Número de serie" [(ngModel)]="serieBusqueda"
+            (keyup.enter)="buscarCilindro()"></ion-input>
+          <ion-button class="btn-cuadro" color="success" (click)="buscarCilindro()" [disabled]="buscando">
+            <ion-icon slot="icon-only" name="search-outline"></ion-icon>
+          </ion-button>
+          <ion-button class="btn-cuadro" color="primary" (click)="escanearQR()" aria-label="Escanear QR">
+            <ion-icon slot="icon-only" name="qr-code-outline"></ion-icon>
+          </ion-button>
+        </div>
+
+        <div class="ficha" *ngIf="cilindroActual">
+          <div class="ficha-head">
+            <strong>{{ cilindroActual.numero_serie }}</strong>
+            <span class="gas-badge" [ngClass]="claseGas">{{ cilindroActual.tipo_gas }}</span>
+          </div>
+
+          <div class="owner-box" [ngClass]="claseProp">
+            <span>PERTENECE A</span>
+            <strong>{{ cilindroActual.propietario_tipo }}</strong>
+            <div class="owner-linea" *ngIf="cilindroActual.propietario_nombre || cilindroActual.propietario_doc">
+              <small class="owner-nombre">{{ cilindroActual.propietario_nombre }}</small>
+              <small class="owner-doc" *ngIf="cilindroActual.propietario_doc">{{ cilindroActual.propietario_doc }}</small>
+            </div>
+          </div>
+
+          <ion-select class="campo" fill="outline" label="Condición al recoger *" labelPlacement="floating"
+            interface="popover" [(ngModel)]="estadoRecogido">
+            <ion-select-option value="LLENO">LLENO (Atendido)</ion-select-option>
+            <ion-select-option value="VACIO">VACÍO (No atendido)</ion-select-option>
+          </ion-select>
+
+          <ion-select class="campo" fill="outline" label="Motivo por el cual no se llenó *" labelPlacement="floating"
+            interface="popover" [(ngModel)]="motivoVacio" *ngIf="estadoRecogido === 'VACIO'">
+            <ion-select-option value="Fuga por vástago">Fuga por vástago</ion-select-option>
+            <ion-select-option value="Cilindro no tiene P.H.">Cilindro no tiene P.H.</ion-select-option>
+            <ion-select-option value="Válvula dañada">Válvula dañada</ion-select-option>
+            <ion-select-option value="Golpe / Abolladura severa">Golpe / Abolladura severa</ion-select-option>
+            <ion-select-option value="Otro motivo">Otro motivo</ion-select-option>
+          </ion-select>
+
+          <ion-button expand="block" class="btn-verde" [disabled]="guardando" (click)="agregarAListaCarga()">
+            <ion-icon name="add-circle-outline" slot="start"></ion-icon>
+            Registrar cilindro
+          </ion-button>
+        </div>
+      </ng-container>
+
+      <!-- Lista -->
+      <ng-container *ngIf="listaCilindrosCargados.length > 0">
+        <div class="divisor"></div>
+
+        <div class="lista-head">
+          <h4>Cilindros ({{ listaCilindrosCargados.length }})</h4>
+          <ion-button fill="clear" size="small" color="success" *ngIf="estadoTransporte === 'EN_VERIFICACION'"
+            (click)="verificarTodos()">Marcar todos</ion-button>
+          <ion-button fill="clear" size="small" color="success" *ngIf="puedeColapsarLista"
+            (click)="listaExpandida = !listaExpandida">{{ listaExpandida ? 'Ocultar' : 'Ver lista' }}</ion-button>
+        </div>
+
+        <div class="chips">
+          <span class="chip chip-lleno">Llenos {{ totalLlenos }}</span>
+          <span class="chip chip-vacio">Vacíos {{ totalVacios }}</span>
+          <span class="chip chip-verif" *ngIf="estadoTransporte === 'EN_VERIFICACION'">
+            Verificados {{ totalVerificados }}/{{ listaCilindrosCargados.length }}
+          </span>
+        </div>
+
+        <ng-container *ngIf="mostrarLista">
+          <div class="fila" *ngFor="let item of listaCilindrosCargados; let i = index"
+            [class.vacio]="item.estado === 'VACIO'" [class.ok]="item.verificado && estadoTransporte === 'EN_VERIFICACION'">
+            <span class="fila-num">{{ i + 1 }}</span>
+            <div class="fila-info">
+              <strong>{{ item.numero_serie }}</strong>
+              <small>
+                <span [class.txt-vacio]="item.estado === 'VACIO'" [class.txt-lleno]="item.estado === 'LLENO'">{{ item.estado
+                  }}</span>
+                <span *ngIf="item.motivo"> · {{ item.motivo }}</span>
+                <span *ngIf="item.propietario_tipo"> · {{ item.propietario_tipo }}<ng-container *ngIf="item.propietario_nombre"> ({{ item.propietario_nombre }})</ng-container></span>
+              </small>
+            </div>
+
+            <ion-button fill="clear" color="danger" size="small" *ngIf="!registroBloqueado" (click)="eliminarDeLista(i)">
+              <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+            </ion-button>
+            <ion-checkbox *ngIf="estadoTransporte === 'EN_VERIFICACION'" [ngModel]="item.verificado"
+              (ngModelChange)="alternarVerificado(item, $event)" aria-label="Verificado"></ion-checkbox>
+            <ion-icon *ngIf="estadoTransporte === 'COMPLETADO'" name="checkmark-circle" class="icono-ok"></ion-icon>
+          </div>
+        </ng-container>
+      </ng-container>
+
+      <!-- Cierra la etapa de registro -->
+      <ng-container *ngIf="estadoTransporte === 'PENDIENTE'">
+        <div class="divisor"></div>
+        <ion-button expand="block" class="btn-verde" [disabled]="listaCilindrosCargados.length === 0 || !proveedorSeleccionadoId"
+          (click)="confirmarCargaVehiculo()">
+          <ion-icon name="car-outline" slot="start"></ion-icon>
+          Informar cilindros cargados
         </ion-button>
-        <ion-button class="btn-cuadro" color="primary" (click)="escanearQR()" aria-label="Escanear QR">
-          <ion-icon slot="icon-only" name="qr-code-outline"></ion-icon>
+        <p class="hint hint-centro">Puede salir y volver a este recojo cuando quiera; todo queda guardado.
+          Al informar la carga se cierra el registro.</p>
+      </ng-container>
+    </section>
+
+    <!-- ═════ 2. Transporte (desde que se informa la carga) ═════ -->
+    <section class="card" *ngIf="estadoTransporte !== 'PENDIENTE'">
+      <h3 class="card-title"><span class="num">2</span> Transporte y ruta</h3>
+
+      <ion-select class="campo" fill="outline" placeholder="Seleccione almacén de destino" interface="popover"
+        [ngModel]="almacenDestinoId" (ngModelChange)="cambiarAlmacenDestino($event)"
+        [disabled]="estadoTransporte === 'EN_VERIFICACION' || estadoTransporte === 'COMPLETADO'">
+        <ion-select-option *ngFor="let alm of listaAlmacenes" [value]="alm.id">{{ alm.nombre }}</ion-select-option>
+      </ion-select>
+
+      <div class="estado-badge" [ngClass]="'estado-' + estadoTransporte">
+        <span>Estado</span>
+        <strong>{{ obtenerEtiquetaTransporte() }}</strong>
+      </div>
+
+      <ion-button expand="block" class="btn-verde" *ngIf="estadoTransporte === 'CARGADO'" [disabled]="!almacenDestinoId"
+        (click)="iniciarTraslado()">
+        <ion-icon name="navigate-outline" slot="start"></ion-icon>
+        Iniciar traslado
+      </ion-button>
+
+      <div *ngIf="estadoTransporte === 'EN_RUTA'">
+        <p class="hint">Toque <strong>Ubicación</strong> para registrar dónde está por GPS. Puede agregar una referencia si lo desea.</p>
+
+        <ion-input class="campo" fill="outline" label="Referencia (opcional)" labelPlacement="floating"
+          [(ngModel)]="ubicacionActualTexto" placeholder="Ej. Km 45 Panamericana Norte"></ion-input>
+
+        <div class="grid-2">
+          <ion-button fill="outline" color="primary" [disabled]="obteniendoUbicacion" (click)="registrarPuntoControl()">
+            <ion-icon name="location-outline" slot="start"></ion-icon>{{ obteniendoUbicacion ? 'Obteniendo...' : 'Ubicación' }}
+          </ion-button>
+          <ion-button fill="outline" color="danger" [disabled]="obteniendoUbicacion" (click)="reportarDesperfecto()">
+            <ion-icon name="warning-outline" slot="start"></ion-icon>Desperfecto
+          </ion-button>
+        </div>
+
+        <ion-button expand="block" class="btn-verde" (click)="confirmarLlegada()">
+          <ion-icon name="flag-outline" slot="start"></ion-icon>
+          La movilidad llegó al destino
         </ion-button>
       </div>
 
-      <div class="ficha" *ngIf="cilindroActual">
-        <div class="ficha-head">
-          <strong>{{ cilindroActual.numero_serie }}</strong>
-          <span class="gas-badge" [ngClass]="claseGas">{{ cilindroActual.tipo_gas }}</span>
-        </div>
+      <div class="aviso aviso-rojo" *ngIf="estadoTransporte === 'DESPERFECTO'">
+        <p>La movilidad está detenida. Cuando se resuelva, reanude el traslado.</p>
+        <ion-button expand="block" color="primary" (click)="reanudarTraslado()">
+          <ion-icon name="play-outline" slot="start"></ion-icon>Reanudar traslado
+        </ion-button>
+      </div>
 
-        <div class="owner-box" [ngClass]="claseProp">
-          <span>PERTENECE A</span>
-          <strong>{{ cilindroActual.propietario_tipo }}</strong>
-          <div class="owner-linea" *ngIf="cilindroActual.propietario_nombre || cilindroActual.propietario_doc">
-            <small class="owner-nombre">{{ cilindroActual.propietario_nombre }}</small>
-            <small class="owner-doc" *ngIf="cilindroActual.propietario_doc">{{ cilindroActual.propietario_doc }}</small>
+      <div class="aviso aviso-lila" *ngIf="estadoTransporte === 'EN_VERIFICACION'">
+        <p>Marque cada cilindro de la lista. Con todos verificados podrá registrar el ingreso.</p>
+        <ion-button expand="block" class="btn-verde" [disabled]="!todosVerificados" (click)="registrarIngresoAlmacen()">
+          <ion-icon name="checkmark-done-circle-outline" slot="start"></ion-icon>
+          Registrar ingreso ({{ totalVerificados }}/{{ listaCilindrosCargados.length }})
+        </ion-button>
+      </div>
+
+      <div class="aviso aviso-verde" *ngIf="estadoTransporte === 'COMPLETADO'">
+        <ion-icon name="checkmark-circle" class="icono-ok grande"></ion-icon>
+        <p>Recojo finalizado. Los cilindros están registrados en {{ nombreAlmacen }}.</p>
+        <ion-button expand="block" fill="outline" color="success" (click)="volverALista()">
+          <ion-icon name="arrow-back-outline" slot="start"></ion-icon>Volver a la lista
+        </ion-button>
+      </div>
+
+      <div class="bitacora" *ngIf="bitacoraRuta.length > 0">
+        <span class="box-titulo">BITÁCORA</span>
+        <div class="log" *ngFor="let log of bitacoraRuta" [class.alerta]="log.esDesperfecto">
+          <span class="log-hora">{{ log.hora | date:'dd/MM hh:mm a' }}</span>
+          <span class="log-texto">{{ log.mensaje }}
+            <a *ngIf="log.latitud != null && log.longitud != null" class="link-mapa"
+              [href]="'https://www.google.com/maps?q=' + log.latitud + ',' + log.longitud" target="_blank"
+              rel="noopener">Ver mapa</a>
+          </span>
+        </div>
+      </div>
+    </section>
+
+  </ng-container>
+
+</ion-content>
+
+<!-- ═════════════ VISTA PREVIA DEL REPORTE ═════════════ -->
+<ion-modal [isOpen]="reporteAbierto" (didDismiss)="cerrarReporte()" class="modal-reporte">
+  <ng-template>
+    <ion-header class="ion-no-border">
+      <ion-toolbar class="toolbar-verde">
+        <ion-title>Reporte de recojo</ion-title>
+        <ion-buttons slot="end">
+          <ion-button (click)="cerrarReporte()" aria-label="Cerrar">
+            <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+          </ion-button>
+        </ion-buttons>
+      </ion-toolbar>
+    </ion-header>
+
+    <ion-content class="ion-padding bg-light">
+      <div class="hoja" *ngIf="reporte">
+        <div class="hoja-cab">
+          <div>
+            <strong>{{ razonSocial }}</strong>
+            <small>RUC: {{ rucEmpresa }}</small>
+          </div>
+          <div class="hoja-num">
+            <span>RECOJO DE PROVEEDOR</span>
+            <strong>N° {{ reporte.numero }}</strong>
           </div>
         </div>
 
-        <ion-select class="campo" fill="outline" label="Condición al recoger *" labelPlacement="floating"
-          interface="popover" [(ngModel)]="estadoRecogido">
-          <ion-select-option value="LLENO">LLENO (Atendido)</ion-select-option>
-          <ion-select-option value="VACIO">VACÍO (No atendido)</ion-select-option>
-        </ion-select>
+        <h4 class="hoja-titulo">COMPROBANTE DE RECOJO DE CILINDROS</h4>
 
-        <ion-select class="campo" fill="outline" label="Motivo por el cual no se llenó *" labelPlacement="floating"
-          interface="popover" [(ngModel)]="motivoVacio" *ngIf="estadoRecogido === 'VACIO'">
-          <ion-select-option value="Fuga por vástago">Fuga por vástago</ion-select-option>
-          <ion-select-option value="Cilindro no tiene P.H.">Cilindro no tiene P.H.</ion-select-option>
-          <ion-select-option value="Válvula dañada">Válvula dañada</ion-select-option>
-          <ion-select-option value="Golpe / Abolladura severa">Golpe / Abolladura severa</ion-select-option>
-          <ion-select-option value="Otro motivo">Otro motivo</ion-select-option>
-        </ion-select>
-
-        <ion-button expand="block" class="btn-verde" (click)="agregarAListaCarga()">
-          <ion-icon name="add-circle-outline" slot="start"></ion-icon>
-          Registrar cilindro
-        </ion-button>
-      </div>
-    </ng-container>
-
-    <!-- Lista -->
-    <ng-container *ngIf="listaCilindrosCargados.length > 0">
-      <div class="divisor"></div>
-
-      <div class="lista-head">
-        <h4>Cilindros ({{ listaCilindrosCargados.length }})</h4>
-        <ion-button fill="clear" size="small" color="success" *ngIf="estadoTransporte === 'EN_VERIFICACION'"
-          (click)="verificarTodos()">Marcar todos</ion-button>
-      </div>
-
-      <div class="chips">
-        <span class="chip chip-lleno">Llenos {{ totalLlenos }}</span>
-        <span class="chip chip-vacio">Vacíos {{ totalVacios }}</span>
-        <span class="chip chip-verif" *ngIf="estadoTransporte === 'EN_VERIFICACION'">
-          Verificados {{ totalVerificados }}/{{ listaCilindrosCargados.length }}
-        </span>
-      </div>
-
-      <div class="fila" *ngFor="let item of listaCilindrosCargados; let i = index"
-        [class.vacio]="item.estado === 'VACIO'" [class.ok]="item.verificado && estadoTransporte === 'EN_VERIFICACION'">
-        <span class="fila-num">{{ i + 1 }}</span>
-        <div class="fila-info">
-          <strong>{{ item.numero_serie }}</strong>
-          <small>
-            <span [class.txt-vacio]="item.estado === 'VACIO'" [class.txt-lleno]="item.estado === 'LLENO'">{{ item.estado
-              }}</span>
-            <span *ngIf="item.motivo"> · {{ item.motivo }}</span>
-            <span *ngIf="item.propietario_tipo"> · {{ item.propietario_tipo }}<ng-container *ngIf="item.propietario_nombre"> ({{ item.propietario_nombre }})</ng-container></span>
-          </small>
+        <div class="hoja-datos">
+          <div><span>Proveedor</span>{{ reporte.proveedor }}</div>
+          <div><span>RUC del proveedor</span>{{ reporte.ruc }}</div>
+          <div><span>Almacén de ingreso</span>{{ reporte.almacen }}</div>
+          <div><span>Registrado por</span>{{ reporte.registradoPor }}</div>
+          <div><span>Condiciones del envío</span>{{ reporte.condiciones }}</div>
+          <div><span>Duración</span>{{ reporte.duracion }}</div>
         </div>
 
-        <ion-button fill="clear" color="danger" size="small" *ngIf="!registroBloqueado" (click)="eliminarDeLista(i)">
-          <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
-        </ion-button>
-        <ion-checkbox *ngIf="estadoTransporte === 'EN_VERIFICACION'" [(ngModel)]="item.verificado"
-          aria-label="Verificado"></ion-checkbox>
-        <ion-icon *ngIf="estadoTransporte === 'COMPLETADO'" name="checkmark-circle" class="icono-ok"></ion-icon>
+        <div class="hoja-etapas">
+          <div *ngFor="let e of reporte.etapas"><span>{{ e.etiqueta }}</span>{{ e.valor }}</div>
+        </div>
+
+        <h5 class="hoja-sub">DETALLE DE CILINDROS</h5>
+        <div class="hoja-tabla">
+          <table>
+            <thead>
+              <tr>
+                <th>N°</th><th>N° de serie</th><th>Tipo de gas</th><th>Estado</th><th>Motivo</th><th>Propietario</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let c of reporte.cilindros">
+                <td>{{ c.n }}</td><td>{{ c.serie }}</td><td>{{ c.gas }}</td>
+                <td>{{ c.estado }}</td><td>{{ c.motivo }}</td><td>{{ c.propietario }}</td>
+              </tr>
+              <tr *ngIf="reporte.cilindros.length === 0">
+                <td colspan="6">Sin cilindros registrados.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="hoja-totales">
+          <strong>TOTAL: {{ reporte.total }}</strong>
+          <strong>LLENOS: {{ reporte.llenos }}</strong>
+          <strong>VACÍOS: {{ reporte.vacios }}</strong>
+        </p>
+
+        <ng-container *ngIf="reporte.incidencias.length > 0">
+          <h5 class="hoja-sub">INCIDENCIAS DURANTE EL TRASLADO</h5>
+          <p class="hoja-incidencia" *ngFor="let t of reporte.incidencias">{{ t }}</p>
+        </ng-container>
+
+        <div class="hoja-firmas">
+          <div>ENTREGADO POR (PROVEEDOR)</div>
+          <div>RECIBIDO POR (ELECTRAMETAL)</div>
+        </div>
       </div>
-    </ng-container>
-  </section>
+    </ion-content>
 
-  <!-- ═════ 2. Transporte ═════ -->
-  <section class="card">
-    <h3 class="card-title"><span class="num">2</span> Transporte y ruta</h3>
-
-    <ion-select class="campo" fill="outline" placeholder="Seleccione almacén de destino" interface="popover"
-      [(ngModel)]="almacenDestinoId"
-      [disabled]="estadoTransporte === 'EN_VERIFICACION' || estadoTransporte === 'COMPLETADO'">
-      <ion-select-option *ngFor="let alm of listaAlmacenes" [value]="alm.id">{{ alm.nombre }}</ion-select-option>
-    </ion-select>
-
-    <div class="estado-badge" [ngClass]="'estado-' + estadoTransporte">
-      <span>Estado</span>
-      <strong>{{ obtenerEtiquetaTransporte() }}</strong>
-    </div>
-
-    <ion-button expand="block" class="btn-verde" *ngIf="estadoTransporte === 'PENDIENTE'"
-      [disabled]="listaCilindrosCargados.length === 0 || !proveedorSeleccionadoId" (click)="confirmarCargaVehiculo()">
-      <ion-icon name="car-outline" slot="start"></ion-icon>
-      Informar cilindros cargados
-    </ion-button>
-
-    <ion-button expand="block" class="btn-verde" *ngIf="estadoTransporte === 'CARGADO'" [disabled]="!almacenDestinoId"
-      (click)="iniciarTraslado()">
-      <ion-icon name="navigate-outline" slot="start"></ion-icon>
-      Iniciar traslado
-    </ion-button>
-
-    <div *ngIf="estadoTransporte === 'EN_RUTA'">
-      <ion-input class="campo" fill="outline" label="¿Dónde se encuentra ahora?" labelPlacement="floating"
-        [(ngModel)]="ubicacionActualTexto" placeholder="Ej. Km 45 Panamericana Norte"></ion-input>
-
-      <div class="grid-2">
-        <ion-button fill="outline" color="primary" (click)="registrarPuntoControl()">
-          <ion-icon name="location-outline" slot="start"></ion-icon>Ubicación
+    <ion-footer class="ion-no-border">
+      <div class="acciones-reporte">
+        <ion-button fill="outline" color="success" (click)="descargarPdf()">
+          <ion-icon name="download-outline" slot="start"></ion-icon>
+          Descargar PDF
         </ion-button>
-        <ion-button fill="outline" color="danger" (click)="reportarDesperfecto()">
-          <ion-icon name="warning-outline" slot="start"></ion-icon>Desperfecto
+        <ion-button class="btn-verde" (click)="compartirPdf()">
+          <ion-icon name="share-social-outline" slot="start"></ion-icon>
+          Compartir
         </ion-button>
       </div>
-
-      <ion-button expand="block" class="btn-verde" (click)="confirmarLlegada()">
-        <ion-icon name="flag-outline" slot="start"></ion-icon>
-        La movilidad llegó al destino
-      </ion-button>
-    </div>
-
-    <div class="aviso aviso-rojo" *ngIf="estadoTransporte === 'DESPERFECTO'">
-      <p>La movilidad está detenida. Cuando se resuelva, reanude el traslado.</p>
-      <ion-button expand="block" color="primary" (click)="reanudarTraslado()">
-        <ion-icon name="play-outline" slot="start"></ion-icon>Reanudar traslado
-      </ion-button>
-    </div>
-
-    <div class="aviso aviso-lila" *ngIf="estadoTransporte === 'EN_VERIFICACION'">
-      <p>Marque cada cilindro de la lista. Con todos verificados podrá registrar el ingreso.</p>
-      <ion-button expand="block" class="btn-verde" [disabled]="!todosVerificados" (click)="registrarIngresoAlmacen()">
-        <ion-icon name="checkmark-done-circle-outline" slot="start"></ion-icon>
-        Registrar ingreso ({{ totalVerificados }}/{{ listaCilindrosCargados.length }})
-      </ion-button>
-    </div>
-
-    <div class="aviso aviso-verde" *ngIf="estadoTransporte === 'COMPLETADO'">
-      <ion-icon name="checkmark-circle" class="icono-ok grande"></ion-icon>
-      <p>Recojo finalizado. Los cilindros están registrados en {{ nombreAlmacen }}.</p>
-      <ion-button expand="block" fill="outline" color="success" (click)="nuevoRecojo()">
-        <ion-icon name="add-outline" slot="start"></ion-icon>Nuevo recojo
-      </ion-button>
-    </div>
-
-    <div class="bitacora" *ngIf="bitacoraRuta.length > 0">
-      <span class="box-titulo">BITÁCORA</span>
-      <div class="log" *ngFor="let log of bitacoraRuta" [class.alerta]="log.esDesperfecto">
-        <span class="log-hora">{{ log.hora | date:'hh:mm a' }}</span>
-        <span>{{ log.mensaje }}</span>
-      </div>
-    </div>
-  </section>
-
-</ion-content>
+    </ion-footer>
+  </ng-template>
+</ion-modal>
