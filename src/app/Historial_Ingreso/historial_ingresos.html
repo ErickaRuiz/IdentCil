@@ -6,6 +6,11 @@
       </ion-button>
     </ion-buttons>
     <ion-title style="font-weight: 800; font-size: 1.1rem;">Historial de Ingresos</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="abrirBloques()" style="--color: #ffffff;" aria-label="Imprimir códigos de barras">
+        <ion-icon slot="icon-only" name="barcode-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
   </ion-toolbar>
 
   <ion-toolbar style="--background: #00A859; padding: 0 8px 8px 8px;">
@@ -43,65 +48,57 @@
   </div>
 
   <!-- Lista de Tarjetas de Historial -->
-  <div *ngIf="!cargando && listaIngresosFiltrada.length > 0">
-    <ion-card *ngFor="let item of listaIngresosFiltrada" class="historial-card" (click)="verDetalle(item)" button="true">
-      <ion-card-content style="padding: 14px;">
+  <div *ngIf="!cargando && listaIngresosFiltrada.length > 0" class="ing-lista">
+    <div class="ing-card" *ngFor="let item of listaIngresosFiltrada" [ngClass]="claseEstado(item)" (click)="verDetalle(item)">
 
-        <!-- Encabezado con Fecha de Ingreso a Planta -->
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-          <span style="font-size: 0.75rem; font-weight: 700; color: #64748b;">
-            📅 {{ (item.fecha_ingreso || item.created_at) | date:'dd/MM/yyyy hh:mm a' }}
-          </span>
-          <span class="badge-estado">
-            {{ item.motivo || item.estado || 'INGRESO' }}
-          </span>
+      <div class="ing-top">
+        <span class="ing-fecha">
+          <ion-icon name="calendar-outline"></ion-icon>
+          {{ (item.fecha_ingreso || item.created_at) | date:'dd/MM/yyyy' }} · {{ (item.fecha_ingreso || item.created_at) | date:'hh:mm a' }}
+        </span>
+        <span class="ing-estado">{{ item.motivo || item.estado || 'INGRESO' }}</span>
+      </div>
+
+      <h3 class="ing-titulo">{{ obtenerNombreEntidad(item) }}</h3>
+
+      <div class="ing-meta">
+        <span class="chip"><ion-icon name="business-outline"></ion-icon> {{ item.propiedad || 'No especificado' }}</span>
+        <span class="chip almacen"><ion-icon name="location-outline"></ion-icon> {{ obtenerNombreAlmacen(item) }}</span>
+        <span class="chip" *ngIf="item.numero_guia || item.guia_remision"><ion-icon name="document-outline"></ion-icon> {{ item.numero_guia || item.guia_remision }}</span>
+        <span class="chip" *ngIf="item.planta || item.sede">{{ item.planta || item.sede }}</span>
+        <span class="chip" *ngIf="item.registrado_por || item.usuario"><ion-icon name="person-outline"></ion-icon> {{ item.registrado_por || item.usuario }}</span>
+      </div>
+
+      <div class="ing-cils">
+        <div class="ing-cils-titulo">
+          <ion-icon name="flask-outline"></ion-icon>
+          {{ cilindrosVisibles(item).length }} cilindro{{ cilindrosVisibles(item).length === 1 ? '' : 's' }}
         </div>
-
-        <!-- Nombre de Entidad / Cliente / Proveedor -->
-        <h3 class="entidad-title">
-          {{ obtenerNombreEntidad(item) }}
-        </h3>
-
-        <!-- Datos Generales del Ingreso -->
-        <div style="display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 0.8rem; color: #475569;">
-          <span><strong>Propiedad:</strong> {{ item.propiedad || 'No especificado' }}</span>
-          <span class="origen-line">📦 <strong>Origen / Almacén:</strong> {{ obtenerNombreAlmacen(item) }}</span>
-          <span *ngIf="item.numero_guia || item.guia_remision"><strong>N° Guía / Doc:</strong> {{ item.numero_guia || item.guia_remision }}</span>
-          <span *ngIf="item.planta || item.sede"><strong>Planta / Sede:</strong> {{ item.planta || item.sede }}</span>
-          <span *ngIf="item.registrado_por || item.usuario"><strong>Registrado por:</strong> {{ item.registrado_por || item.usuario }}</span>
+        <div class="ing-cil" *ngFor="let cil of cilindrosVisibles(item)">
+          <span class="serie">{{ cil.numero_serie || cil.numeroSerie || cil.serie }}</span>
+          <span class="dato" *ngIf="cil.tipo_gas || cil.tipoGas">{{ cil.tipo_gas || cil.tipoGas }}</span>
+          <span class="dato" *ngIf="capacidadDe(cil)">{{ capacidadDe(cil) }}</span>
+          <span class="dato estado" *ngIf="cil.estado_cilindro || cil.estado">{{ cil.estado_cilindro || cil.estado }}</span>
         </div>
+      </div>
 
-        <!-- Bloque de Cilindros Incluidos -->
-        <div class="cilindros-box">
-          <div class="cilindros-box-header">
-            CILINDROS REGISTRADOS ({{ cilindrosVisibles(item).length }}):
-          </div>
-          <div *ngFor="let cil of cilindrosVisibles(item)" class="cilindro-row">
-            • Serie: <strong style="color: #0f172a;">{{ cil.numero_serie || cil.numeroSerie || cil.serie }}</strong> 
-            <span *ngIf="cil.tipo_gas || cil.tipoGas"> | {{ cil.tipo_gas || cil.tipoGas }}</span>
-            <span *ngIf="capacidadDe(cil)"> | Capacidad: {{ capacidadDe(cil) }}</span>
-            <span *ngIf="cil.estado_cilindro || cil.estado"> - {{ cil.estado_cilindro || cil.estado }}</span>
-          </div>
-        </div>
+      <div class="ing-nota" *ngIf="item.observacion || item.observaciones">
+        <ion-icon name="reader-outline"></ion-icon>
+        <span>{{ item.observacion || item.observaciones }}</span>
+      </div>
 
-        <!-- Observación opcional -->
-        <p *ngIf="item.observacion || item.observaciones" class="observacion-text">
-          📝 {{ item.observacion || item.observaciones }}
-        </p>
-
-        <!-- Acciones: editar / eliminar / ver detalle -->
-        <div class="acciones-row" (click)="$event.stopPropagation()">
-          <button class="accion-btn editar" (click)="abrirEditar(item, $event)">
-            <ion-icon name="create-outline"></ion-icon> Editar
-          </button>
-          <button class="accion-btn eliminar" (click)="confirmarEliminar(item, $event)">
-            <ion-icon name="trash-outline"></ion-icon> Eliminar
-          </button>
-          <span class="ver-detalle-hint" (click)="verDetalle(item)">Ver detalle ›</span>
-        </div>
-
-      </ion-card-content>
-    </ion-card>
+      <div class="ing-acciones" (click)="$event.stopPropagation()">
+        <button class="accion-btn editar" (click)="abrirEditar(item, $event)">
+          <ion-icon name="create-outline"></ion-icon> Editar
+        </button>
+        <button class="accion-btn eliminar" (click)="confirmarEliminar(item, $event)">
+          <ion-icon name="trash-outline"></ion-icon> Eliminar
+        </button>
+        <button class="accion-btn detalle" (click)="verDetalle(item)">
+          Ver detalle <ion-icon name="chevron-forward-outline"></ion-icon>
+        </button>
+      </div>
+    </div>
   </div>
 
   <!-- Modal de Detalle del Registro -->
@@ -111,95 +108,161 @@
         <ion-toolbar style="--background: #00A859; --color: #ffffff;">
           <ion-title style="font-weight: 800; font-size: 1.05rem;">Detalle del Ingreso</ion-title>
           <ion-buttons slot="end">
-            <ion-button (click)="cerrarDetalle()" style="--color: #ffffff; font-weight: 700;">
-              Cerrar
-            </ion-button>
+            <ion-button (click)="cerrarDetalle()" style="--color: #ffffff; font-weight: 700;">Cerrar</ion-button>
           </ion-buttons>
         </ion-toolbar>
       </ion-header>
 
-      <ion-content class="ion-padding" style="--background: #f8fafc;" *ngIf="itemSeleccionado">
+      <ion-content style="--background: #f1f5f9;" *ngIf="itemSeleccionado">
+        <div class="det-wrap">
 
-        <div class="detalle-badge-row">
-          <span class="badge-estado">{{ itemSeleccionado.motivo || itemSeleccionado.estado || 'INGRESO' }}</span>
-          <span class="detalle-fecha">
-            📅 {{ (itemSeleccionado.fecha_ingreso || itemSeleccionado.created_at) | date:'dd/MM/yyyy hh:mm a' }}
-          </span>
-        </div>
-
-        <h2 class="detalle-entidad">{{ obtenerNombreEntidad(itemSeleccionado) }}</h2>
-        <p *ngIf="obtenerDocumentoEntidad(itemSeleccionado)" class="detalle-doc">
-          Ruc: {{ obtenerDocumentoEntidad(itemSeleccionado) }}
-        </p>
-
-        <!-- Origen destacado -->
-        <div class="origen-box">
-          <div class="origen-box-label">ORIGEN / ALMACÉN</div>
-          <div class="origen-box-value">📦 {{ obtenerNombreAlmacen(itemSeleccionado) }}</div>
-        </div>
-
-        <div class="detalle-lista">
-          <div class="detalle-item">
-            <span class="detalle-label">Propiedad</span>
-            <span class="detalle-valor">{{ itemSeleccionado.propiedad || 'No especificado' }}</span>
-          </div>
-          <div class="detalle-item" *ngIf="itemSeleccionado.numero_guia || itemSeleccionado.guia_remision">
-            <span class="detalle-label">N° Guía / Doc</span>
-            <span class="detalle-valor">{{ itemSeleccionado.numero_guia || itemSeleccionado.guia_remision }}</span>
-          </div>
-          <div class="detalle-item" *ngIf="itemSeleccionado.planta || itemSeleccionado.sede">
-            <span class="detalle-label">Planta / Sede</span>
-            <span class="detalle-valor">{{ itemSeleccionado.planta || itemSeleccionado.sede }}</span>
-          </div>
-          <div class="detalle-item" *ngIf="itemSeleccionado.registrado_por || itemSeleccionado.usuario">
-            <span class="detalle-label">Registrado por</span>
-            <span class="detalle-valor">{{ itemSeleccionado.registrado_por || itemSeleccionado.usuario }}</span>
-          </div>
-        </div>
-
-        <!-- Cilindros completos -->
-        <div class="cilindros-box" style="margin-top: 14px;">
-          <div class="cilindros-box-header">
-            CILINDROS REGISTRADOS ({{ cilindrosVisibles(itemSeleccionado).length }}):
-          </div>
-          <ion-button size="small" expand="block" fill="outline" class="btn-imprimir-todos"
-            *ngIf="cilindrosVisibles(itemSeleccionado).length > 1" (click)="imprimirTodos()">
-            <ion-icon name="print-outline" slot="start"></ion-icon>
-            Imprimir todos ({{ cilindrosVisibles(itemSeleccionado).length }})
-          </ion-button>
-          <div *ngFor="let cil of cilindrosVisibles(itemSeleccionado)" class="cilindro-qr-item">
-            <div class="qr-box">
-              <img *ngIf="codigoDe(cil) as codigo; else codigoCargando" [src]="codigo" alt="Código de barras de la serie" />
-              <ng-template #codigoCargando><ion-spinner name="crescent"></ion-spinner></ng-template>
-            </div>
-            <div class="qr-info">
-              <span class="qr-etiqueta">Serie</span>
-              <strong class="qr-serie">{{ serieDe(cil) }}</strong>
-              <span class="qr-gas" *ngIf="cil.tipo_gas || cil.tipoGas || capacidadDe(cil) || cil.estado_cilindro || cil.estado">
-                {{ cil.tipo_gas || cil.tipoGas }}<span *ngIf="capacidadDe(cil)"> | Capacidad: {{ capacidadDe(cil) }}</span><span *ngIf="cil.estado_cilindro || cil.estado"> - {{ cil.estado_cilindro || cil.estado }}</span>
+          <!-- Cabecera -->
+          <div class="det-hero" [ngClass]="claseEstado(itemSeleccionado)">
+            <div class="det-hero-top">
+              <span class="ing-estado">{{ itemSeleccionado.motivo || itemSeleccionado.estado || 'INGRESO' }}</span>
+              <span class="det-fecha">
+                <ion-icon name="calendar-outline"></ion-icon>
+                {{ (itemSeleccionado.fecha_ingreso || itemSeleccionado.created_at) | date:'dd/MM/yyyy hh:mm a' }}
               </span>
-              <span class="qr-etiqueta">Propietario</span>
-              <strong class="qr-propietario">{{ propietarioDe(cil) }}</strong>
-              <span class="qr-doc" *ngIf="documentoDe(cil)">{{ documentoDe(cil) }}</span>
             </div>
-            <ion-button size="small" expand="block" class="btn-imprimir" [disabled]="!codigoDe(cil)" (click)="imprimirCodigo(cil)">
-              <ion-icon name="print-outline" slot="start"></ion-icon>
-              Imprimir
-            </ion-button>
+            <h2>{{ obtenerNombreEntidad(itemSeleccionado) }}</h2>
+            <p *ngIf="obtenerDocumentoEntidad(itemSeleccionado)">RUC: {{ obtenerDocumentoEntidad(itemSeleccionado) }}</p>
           </div>
+
+          <!-- Datos -->
+          <div class="det-grid">
+            <div class="det-dato destacado">
+              <span class="lbl"><ion-icon name="location-outline"></ion-icon> Origen / Almacén</span>
+              <strong>{{ obtenerNombreAlmacen(itemSeleccionado) }}</strong>
+            </div>
+            <div class="det-dato">
+              <span class="lbl"><ion-icon name="business-outline"></ion-icon> Propiedad</span>
+              <strong>{{ itemSeleccionado.propiedad || 'No especificado' }}</strong>
+            </div>
+            <div class="det-dato" *ngIf="itemSeleccionado.numero_guia || itemSeleccionado.guia_remision">
+              <span class="lbl"><ion-icon name="document-outline"></ion-icon> N° Guía / Doc</span>
+              <strong>{{ itemSeleccionado.numero_guia || itemSeleccionado.guia_remision }}</strong>
+            </div>
+            <div class="det-dato" *ngIf="itemSeleccionado.planta || itemSeleccionado.sede">
+              <span class="lbl">Planta / Sede</span>
+              <strong>{{ itemSeleccionado.planta || itemSeleccionado.sede }}</strong>
+            </div>
+            <div class="det-dato" *ngIf="itemSeleccionado.registrado_por || itemSeleccionado.usuario">
+              <span class="lbl"><ion-icon name="person-outline"></ion-icon> Registrado por</span>
+              <strong>{{ itemSeleccionado.registrado_por || itemSeleccionado.usuario }}</strong>
+            </div>
+          </div>
+
+          <!-- Cilindros -->
+          <div class="det-seccion">
+            <div class="det-seccion-titulo">
+              <span><ion-icon name="flask-outline"></ion-icon> Cilindros registrados ({{ cilindrosVisibles(itemSeleccionado).length }})</span>
+              <ion-button size="small" fill="outline" class="btn-imprimir-todos"
+                *ngIf="cilindrosVisibles(itemSeleccionado).length > 1" (click)="imprimirTodos()">
+                <ion-icon name="print-outline" slot="start"></ion-icon> Imprimir todos
+              </ion-button>
+            </div>
+
+            <div class="det-cil" *ngFor="let cil of cilindrosVisibles(itemSeleccionado)">
+              <div class="det-cil-codigo">
+                <img *ngIf="codigoDe(cil) as codigo; else codigoCargando" [src]="codigo" alt="Código de barras de la serie" />
+                <ng-template #codigoCargando><ion-spinner name="crescent"></ion-spinner></ng-template>
+              </div>
+
+              <div class="det-cil-info">
+                <div class="det-cil-serie">
+                  <span>Serie</span>
+                  <strong>{{ serieDe(cil) }}</strong>
+                </div>
+                <div class="det-cil-chips">
+                  <span class="chip" *ngIf="cil.tipo_gas || cil.tipoGas">{{ cil.tipo_gas || cil.tipoGas }}</span>
+                  <span class="chip" *ngIf="capacidadDe(cil)">Capacidad: {{ capacidadDe(cil) }}</span>
+                  <span class="chip estado" *ngIf="cil.estado_cilindro || cil.estado">{{ cil.estado_cilindro || cil.estado }}</span>
+                </div>
+                <div class="det-cil-prop">
+                  <span>Propietario</span>
+                  <strong>{{ propietarioDe(cil) }}</strong>
+                  <em *ngIf="documentoDe(cil)">{{ documentoDe(cil) }}</em>
+                </div>
+              </div>
+
+              <ion-button size="small" expand="block" class="btn-imprimir" [disabled]="!codigoDe(cil)" (click)="imprimirCodigo(cil)">
+                <ion-icon name="print-outline" slot="start"></ion-icon> Imprimir
+              </ion-button>
+            </div>
+          </div>
+
+          <!-- Observación -->
+          <div class="ing-nota" *ngIf="itemSeleccionado.observacion || itemSeleccionado.observaciones">
+            <ion-icon name="reader-outline"></ion-icon>
+            <span>{{ itemSeleccionado.observacion || itemSeleccionado.observaciones }}</span>
+          </div>
+
+          <!-- Acciones -->
+          <div class="det-acciones">
+            <button type="button" class="det-btn editar" (click)="abrirEditar(itemSeleccionado, $event); cerrarDetalle()">
+              <ion-icon name="create-outline"></ion-icon> Editar
+            </button>
+            <button type="button" class="det-btn eliminar" (click)="confirmarEliminar(itemSeleccionado, $event); cerrarDetalle()">
+              <ion-icon name="trash-outline"></ion-icon> Eliminar
+            </button>
+          </div>
+
+        </div>
+      </ion-content>
+    </ng-template>
+  </ion-modal>
+
+  <!-- Modal: imprimir códigos de barras en bloques -->
+  <ion-modal [isOpen]="modalBloquesAbierto" (didDismiss)="cerrarBloques()">
+    <ng-template>
+      <ion-header class="ion-no-border">
+        <ion-toolbar style="--background: #00A859; --color: #ffffff;">
+          <ion-title style="font-weight: 800; font-size: 1.05rem;">Códigos de barras</ion-title>
+          <ion-buttons slot="end">
+            <ion-button (click)="cerrarBloques()" style="--color: #ffffff; font-weight: 700;">Cerrar</ion-button>
+          </ion-buttons>
+        </ion-toolbar>
+        <ion-toolbar style="--background: #00A859; padding: 0 8px 8px 8px;">
+          <ion-searchbar placeholder="Buscar serie o gas..." [debounce]="150" (ionInput)="filtrarBloques($event)"
+            style="--background: #ffffff; --border-radius: 10px; --icon-color: #00A859; padding: 0;">
+          </ion-searchbar>
+        </ion-toolbar>
+      </ion-header>
+
+      <ion-content class="ion-padding" style="--background: #f8fafc;">
+        <div class="bloques-acciones" *ngIf="bloquesFiltrados.length > 0">
+          <button type="button" class="bloque-todos" (click)="alternarTodosBloques()">
+            <ion-icon [name]="todosFiltradosMarcados ? 'checkmark-circle' : 'ellipse-outline'"></ion-icon>
+            {{ todosFiltradosMarcados ? 'Quitar todos' : 'Seleccionar todos' }} ({{ bloquesFiltrados.length }})
+          </button>
         </div>
 
-        <!-- Observación -->
-        <p *ngIf="itemSeleccionado.observacion || itemSeleccionado.observaciones" class="observacion-text" style="margin-top: 14px;">
-          📝 {{ itemSeleccionado.observacion || itemSeleccionado.observaciones }}
-        </p>
+        <div *ngIf="bloquesFiltrados.length === 0" style="text-align: center; padding: 40px 10px; color: #94a3b8;">
+          <ion-icon name="barcode-outline" style="font-size: 3rem; color: #cbd5e1;"></ion-icon>
+          <p>No hay series en planta para imprimir.</p>
+        </div>
 
-        <ion-button expand="block" fill="outline" color="medium" style="margin-top: 18px;" (click)="abrirEditar(itemSeleccionado, $event); cerrarDetalle()">
-          <ion-icon name="create-outline" slot="start"></ion-icon>
-          Editar este registro
-        </ion-button>
-
+        <div class="bloque-item" *ngFor="let b of bloquesFiltrados" [class.marcado]="b.seleccionado"
+          (click)="b.seleccionado = !b.seleccionado">
+          <ion-icon [name]="b.seleccionado ? 'checkmark-circle' : 'ellipse-outline'"></ion-icon>
+          <div class="bloque-datos">
+            <strong>{{ b.serie }}</strong>
+            <span>{{ b.gas || 'Gas no especificado' }}<span *ngIf="b.capacidad"> | Capacidad: {{ b.capacidad }}</span></span>
+          </div>
+        </div>
       </ion-content>
+
+      <ion-footer class="ion-no-border">
+        <ion-toolbar style="--background: #ffffff; padding: 8px 12px;">
+          <ion-button expand="block" style="--background: #00A859; margin: 0;"
+            [disabled]="bloquesSeleccionados.length === 0 || generandoBloques" (click)="imprimirBloques()">
+            <ion-spinner *ngIf="generandoBloques" name="crescent" slot="start"></ion-spinner>
+            <ion-icon *ngIf="!generandoBloques" name="print-outline" slot="start"></ion-icon>
+            Imprimir {{ bloquesSeleccionados.length }} código{{ bloquesSeleccionados.length === 1 ? '' : 's' }}
+          </ion-button>
+        </ion-toolbar>
+      </ion-footer>
     </ng-template>
   </ion-modal>
 

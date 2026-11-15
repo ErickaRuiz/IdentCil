@@ -47,9 +47,14 @@
           <ion-icon name="document-text-outline" slot="start" class="field-icon"></ion-icon>
           <ion-input type="text" inputmode="numeric"
             [placeholder]="cliente.tipo_documento === 'RUC' ? 'Ej. 20536193805' : 'Ej. 73829104'"
-            [(ngModel)]="cliente.num_documento" name="num_documento" (ionInput)="filtrarNumero($event)" required>
+            [(ngModel)]="cliente.num_documento" name="num_documento" (ionInput)="filtrarNumero($event)"
+            [maxlength]="cliente.tipo_documento === 'RUC' ? 11 : 8" required>
           </ion-input>
         </ion-item>
+        <!-- Contador: el documento debe tener exactamente los dígitos necesarios, ni más ni menos -->
+        <p class="alert-hint">
+          {{ cliente.num_documento.length }} / {{ cliente.tipo_documento === 'RUC' ? 11 : 8 }} dígitos
+        </p>
       </div>
 
       <!-- Nombre / Razón Social -->
@@ -124,7 +129,7 @@
           </div>
         </div>
         <p class="alert-hint">
-          {{ cliente.medio_alerta === 'WHATSAPP' ? 'Se usará el teléfono registrado.' : 'Se usará el correo registrado.' }}
+          {{ cliente.medio_alerta === 'WHATSAPP' ? 'Se usará el teléfono registrado (opcional).' : 'Se usará el correo registrado (opcional).' }}
         </p>
       </div>
 

@@ -209,13 +209,15 @@ export class RegistroProveedorPage implements OnInit {
 
         // Si cambió el nombre, se actualiza en todos los registros donde estaba copiado
         const propagado = await this.propagarCambioNombre(this.razonSocialOriginal, datos.razon_social);
+        // También se actualiza el cliente que tenga el mismo RUC (misma empresa)
+        const clienteOk = await this.actualizarClientePorRuc(datos.ruc, datos.razon_social);
         this.razonSocialOriginal = datos.razon_social;
 
         this.mostrarToast(
-          propagado
+          propagado && clienteOk
             ? 'Proveedor actualizado correctamente'
             : 'Proveedor guardado, pero no se pudo actualizar el nombre en todos los registros',
-          propagado ? 'success' : 'warning'
+          propagado && clienteOk ? 'success' : 'warning'
         );
       } else {
         // Evita registrar dos veces el mismo RUC
@@ -272,6 +274,20 @@ export class RegistroProveedorPage implements OnInit {
       }
     }
     return todoOk;
+  }
+
+  // Si la empresa también está en Clientes (mismo RUC), se le pone el nombre nuevo
+  private async actualizarClientePorRuc(ruc: string, nombre: string): Promise<boolean> {
+    const { error } = await this.supabaseService.supabase
+      .from('clientes')
+      .update({ nombre_razon_social: nombre })
+      .eq('num_documento', ruc);
+
+    if (error) {
+      console.error('No se pudo actualizar el nombre en clientes:', error.message);
+      return false;
+    }
+    return true;
   }
 
   verLista() {

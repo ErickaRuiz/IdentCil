@@ -164,6 +164,15 @@
             <option *ngFor="let g of gases" [value]="g">{{ g }}</option>
           </select>
         </label>
+        <label class="campo ancho">
+          <span>Propietario</span>
+          <select [ngModel]="fProp" (ngModelChange)="fProp = $event; generar()">
+            <option value="" disabled hidden>Seleccionar</option>
+            <option value="ELECTRAMETAL">ELECTRAMETAL</option>
+            <option value="CLIENTES">Clientes</option>
+            <option value="PROVEEDORES">Proveedores</option>
+          </select>
+        </label>
       </ng-container>
 
       <label class="campo" *ngIf="reporteActivo === 'ph'">
@@ -177,7 +186,7 @@
       </label>
 
       <label class="campo ancho">
-        <span>Buscar por serie, cliente o gas</span>
+        <span>Buscar por serie, cliente, RUC o gas</span>
         <input type="text" placeholder="Escribe para filtrar..." [ngModel]="fTexto"
           (ngModelChange)="fTexto = $event; generar()" />
       </label>

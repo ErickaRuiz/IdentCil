@@ -52,6 +52,21 @@
             </button>
         </div>
 
+        <!-- Almacén desde el que se vende -->
+        <div class="comprador-card" (click)="abrirModalAlmacen()">
+            <div class="comprador-icon"><ion-icon name="business-outline"></ion-icon></div>
+            <div class="comprador-info">
+                <span class="comprador-label">Almacén de venta</span>
+                <ng-container *ngIf="almacenVenta; else sinAlmacen">
+                    <h4>{{ almacenVenta.nombre }}</h4>
+                </ng-container>
+                <ng-template #sinAlmacen>
+                    <h4 class="placeholder">Toca para elegir el almacén</h4>
+                </ng-template>
+            </div>
+            <ion-icon name="chevron-forward-outline" class="chevron"></ion-icon>
+        </div>
+
         <!-- Comprador -->
         <div class="comprador-card" (click)="abrirModalComprador()">
             <div class="comprador-icon"><ion-icon name="person-outline"></ion-icon></div>
@@ -134,6 +149,26 @@
     <!-- ===== VISTA: HISTORIAL DE VENTAS ===== -->
     <ng-container *ngIf="vista === 'historial'">
 
+        <!-- Filtro por fechas de venta (calendario) -->
+        <div class="filtro-fechas">
+            <label>
+                <span><ion-icon name="calendar-outline"></ion-icon> Desde</span>
+                <input type="date" [(ngModel)]="fechaDesde" [max]="fechaHasta || null" (change)="cambiarFechas()" />
+            </label>
+            <label>
+                <span><ion-icon name="calendar-outline"></ion-icon> Hasta</span>
+                <input type="date" [(ngModel)]="fechaHasta" [min]="fechaDesde || null" (change)="cambiarFechas()" />
+            </label>
+            <button type="button" class="btn-limpiar-fechas" *ngIf="fechaDesde || fechaHasta" (click)="limpiarFechas()">
+                <ion-icon name="close-outline"></ion-icon> Limpiar
+            </button>
+        </div>
+
+        <button type="button" class="btn-duenos-buscar" *ngIf="serieBuscada as ser"
+            (click)="verPropietariosSerie(ser)">
+            <ion-icon name="people-outline"></ion-icon> Ver historial de propietarios de {{ ser }}
+        </button>
+
         <div class="contador-ventas" *ngIf="historial.length > 0">
             <div class="contador-icono"><ion-icon name="cash-outline"></ion-icon></div>
             <div class="contador-texto">
@@ -171,6 +206,18 @@
                     </div>
                     <div class="row-doc"><span>{{ v.compradorDoc }}</span></div>
 
+                    <!-- Historial de propietarios de la serie -->
+                    <div class="row-duenos">
+                        <span class="duenos-label">Propietario anterior:</span>
+                        <strong>{{ v.propietarioAnterior | uppercase }}</strong>
+                    </div>
+                    <div class="row-trayectoria" *ngIf="v.trayectoria.length > 1">
+                        <ng-container *ngFor="let n of v.trayectoria; let i = index; let last = last">
+                            <span class="dueno" [class.actual]="last">{{ i + 1 }}° {{ n | uppercase }}</span>
+                            <span class="flecha" *ngIf="!last">→</span>
+                        </ng-container>
+                    </div>
+
                     <div class="row-fecha">
                         <ion-icon name="time-outline"></ion-icon>
                         <ng-container *ngIf="v.fecha; else sinFecha">
@@ -186,6 +233,9 @@
                     </div>
                     <button type="button" class="btn-comprobante" (click)="verDesdeHistorial(v)">
                         <ion-icon name="eye-outline"></ion-icon> Ver
+                    </button>
+                    <button type="button" class="btn-comprobante" (click)="verPropietariosSerie(v.serie)">
+                        <ion-icon name="people-outline"></ion-icon> Dueños
                     </button>
                 </div>
             </div>
@@ -203,7 +253,7 @@
             <div class="resumen-total">Total: <strong>S/ {{ totalSeleccionado | number:'1.2-2' }}</strong></div>
         </div>
         <button type="button" class="btn-vender" (click)="registrarVenta()"
-            [disabled]="vendiendo || !comprador || seleccionados.length === 0">
+            [disabled]="vendiendo || !almacenVenta || !comprador || seleccionados.length === 0">
             <ion-spinner *ngIf="vendiendo" name="crescent"></ion-spinner>
             <ng-container *ngIf="!vendiendo"><ion-icon name="cart-outline"></ion-icon> Registrar venta</ng-container>
         </button>
@@ -241,22 +291,43 @@
 
                 </div>
 
-                <div class="comp-tabla">
-                    <div class="comp-fila comp-cab">
-                        <span>Cilindro</span><span class="der">Precio</span>
-                    </div>
-                    <div class="comp-fila" *ngFor="let it of v.items; let i = index">
-                        <span>
-                            <strong>{{ i + 1 }}. {{ it.serie }}</strong>
-                            <small>{{ it.gas }} · Capacidad: {{ it.capacidad }}</small>
-                        </span>
-                        <span class="der">{{ it.precio != null ? ('S/ ' + (it.precio | number:'1.2-2')) : '-' }}</span>
-                    </div>
-                    <div class="comp-fila comp-total">
-                        <span>TOTAL ({{ v.items.length }})</span>
-                        <span class="der">S/ {{ v.total | number:'1.2-2' }}</span>
-                    </div>
+                <div class="comp-scroll">
+                    <table class="comp-det">
+                        <thead>
+                            <tr>
+                                <th>Ítem</th>
+                                <th>Almacén</th>
+                                <th>Nro. Serie</th>
+                                <th>Tipo de Gas</th>
+                                <th>Capacidad</th>
+                                <th>U.M</th>
+                                <th>Qty</th>
+                                <th class="der">Precio</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr *ngFor="let it of v.items; let i = index">
+                                <td>{{ i + 1 }}</td>
+                                <td>{{ it.almacen }}</td>
+                                <td><strong>{{ it.serie }}</strong></td>
+                                <td>{{ it.gas }}</td>
+                                <td>{{ it.capValor }}</td>
+                                <td>{{ it.um || '-' }}</td>
+                                <td>1</td>
+                                <td class="der">{{ it.precio != null ? ('S/ ' + (it.precio | number:'1.2-2')) : '-' }}</td>
+                            </tr>
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <td colspan="6">TOTAL</td>
+                                <td>{{ v.items.length }}</td>
+                                <td class="der">S/ {{ v.total | number:'1.2-2' }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
                 </div>
+                <p class="comp-leyenda">U.M = Unidad de medida · Qty = Cantidad</p>
+                <p class="comp-sin-valor">Documento sin valor tributario.</p>
             </div>
         </ion-content>
 
@@ -270,6 +341,103 @@
                 </button>
             </div>
         </ion-footer>
+    </ng-template>
+</ion-modal>
+
+<!-- MODAL: historial de propietarios de una serie -->
+<ion-modal [isOpen]="modalDuenosAbierto" (didDismiss)="cerrarPropietarios()" [initialBreakpoint]="0.9"
+    [breakpoints]="[0, 0.9, 0.95]">
+    <ng-template>
+        <ion-header class="ion-no-border">
+            <ion-toolbar class="custom-toolbar">
+                <ion-title class="brand-title">HISTORIAL DE PROPIETARIOS</ion-title>
+                <ion-buttons slot="end">
+                    <ion-button color="danger" (click)="cerrarPropietarios()">Cerrar</ion-button>
+                </ion-buttons>
+            </ion-toolbar>
+        </ion-header>
+
+        <ion-content class="main-content">
+            <div class="duenos-wrap">
+
+                <!-- Cabecera de la serie -->
+                <div class="duenos-hero">
+                    <div class="hero-icono"><ion-icon name="cube-outline"></ion-icon></div>
+                    <div class="hero-texto">
+                        <span>Serie</span>
+                        <strong>{{ duenosSerie }}</strong>
+                    </div>
+                    <div class="hero-cuenta">
+                        <strong>{{ duenosPasos.length }}</strong>
+                        <span>propietario{{ duenosPasos.length === 1 ? '' : 's' }}</span>
+                    </div>
+                </div>
+
+                <!-- Línea de tiempo -->
+                <div class="linea">
+                    <div class="paso" *ngFor="let p of duenosPasos; let i = index; let last = last"
+                        [class.actual]="p.actual" [class.original]="i === 0" [class.ultimo]="last">
+
+                        <div class="paso-marca">
+                            <div class="punto">
+                                <ion-icon [name]="i === 0 ? 'business-outline' : (p.actual ? 'checkmark-circle' : 'person-outline')"></ion-icon>
+                            </div>
+                        </div>
+
+                        <div class="paso-card">
+                            <span class="paso-etiqueta">
+                                {{ i === 0 ? 'Propietario original' : (p.actual ? 'Propietario actual' : (i + 1) + '° propietario') }}
+                            </span>
+                            <h4>{{ p.nombre | uppercase }}</h4>
+                            <span class="paso-doc" *ngIf="p.documento">{{ p.documento }}</span>
+
+                            <div class="paso-chips" *ngIf="i > 0">
+                                <span class="chip" *ngIf="p.fecha">
+                                    <ion-icon name="time-outline"></ion-icon>
+                                    {{ p.fecha | date:'dd/MM/yyyy' }} · {{ p.fecha | date:'hh:mm a' }}
+                                </span>
+                                <span class="chip precio" *ngIf="p.precio !== null">
+                                    <ion-icon name="cash-outline"></ion-icon>
+                                    S/ {{ p.precio | number:'1.2-2' }}
+                                </span>
+                                <span class="chip" *ngIf="p.vendedor">
+                                    <ion-icon name="person-outline"></ion-icon>
+                                    Vendió: {{ p.vendedor }}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </ion-content>
+    </ng-template>
+</ion-modal>
+
+<!-- MODAL: elegir almacén de venta -->
+<ion-modal [isOpen]="modalAlmacenAbierto" (didDismiss)="cerrarModalAlmacen()" [initialBreakpoint]="0.6"
+    [breakpoints]="[0, 0.6, 0.9]">
+    <ng-template>
+        <ion-header class="ion-no-border">
+            <ion-toolbar class="custom-toolbar">
+                <ion-title class="brand-title">ALMACÉN DE VENTA</ion-title>
+                <ion-buttons slot="end">
+                    <ion-button color="danger" (click)="cerrarModalAlmacen()">Cerrar</ion-button>
+                </ion-buttons>
+            </ion-toolbar>
+        </ion-header>
+
+        <ion-content class="main-content">
+            <div style="padding: 12px;">
+                <div class="comprador-fila" *ngFor="let a of almacenes" (click)="elegirAlmacen(a)">
+                    <div><strong>{{ a.nombre }}</strong></div>
+                    <ion-icon name="chevron-forward-outline"></ion-icon>
+                </div>
+                <div *ngIf="almacenes.length === 0" class="estado-vacio">
+                    <p>No hay almacenes registrados.</p>
+                </div>
+            </div>
+        </ion-content>
     </ng-template>
 </ion-modal>
 

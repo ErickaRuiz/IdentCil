@@ -463,3 +463,256 @@ ion-searchbar {
 .cylinder-card.sin-comprador {
   opacity: 0.55;
 }
+
+/* Comprobante: tabla Ítem | Almacén | Nro. Serie | Tipo de Gas | Capacidad | U.M | Qty */
+.comprobante {
+  .comp-scroll {
+    overflow-x: auto;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+  }
+
+  .comp-det {
+    width: 100%;
+    min-width: 520px;
+    border-collapse: collapse;
+    font-size: 0.78rem;
+    color: #0f172a;
+
+    th {
+      padding: 8px 6px;
+      background: #e6f7ef;
+      text-align: left;
+      font-size: 0.68rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: #166534;
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 8px 6px;
+      border-bottom: 1px solid #f1f5f9;
+      vertical-align: top;
+    }
+
+    .der { text-align: right; white-space: nowrap; font-weight: 700; }
+
+    tfoot td {
+      border-bottom: none;
+      border-top: 2px solid #cbd5e1;
+      font-weight: 800;
+      font-size: 0.85rem;
+    }
+  }
+
+  .comp-leyenda {
+    margin: 8px 2px 0;
+    font-size: 0.7rem;
+    color: #64748b;
+  }
+}
+
+/* Historial de propietarios de una serie vendida */
+.row-duenos {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #475569;
+  .duenos-label { margin-right: 4px; }
+}
+.row-trayectoria {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 11px;
+  .dueno {
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: #f1f5f9;
+    color: #334155;
+    &.actual { background: #e6f7ef; color: #00A859; font-weight: 700; }
+  }
+  .flecha { color: #94a3b8; }
+}
+
+
+/* Botón al buscar una serie y modal de propietarios */
+.btn-duenos-buscar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: none;
+  border-radius: 12px;
+  background: #00A859;
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+}
+.duenos-wrap { padding: 16px 16px 28px; }
+
+.duenos-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 22px;
+  border-radius: 16px;
+  color: #fff;
+  background: linear-gradient(135deg, #00A859 0%, #007a42 100%);
+  box-shadow: 0 6px 16px rgba(0, 168, 89, 0.25);
+
+  .hero-icono {
+    width: 44px; height: 44px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.2);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 24px;
+  }
+  .hero-texto {
+    flex: 1;
+    display: flex; flex-direction: column;
+    span { font-size: 11px; opacity: 0.85; text-transform: uppercase; letter-spacing: 0.6px; }
+    strong { font-size: 20px; line-height: 1.1; }
+  }
+  .hero-cuenta {
+    text-align: center;
+    padding: 6px 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.18);
+    strong { display: block; font-size: 20px; line-height: 1; }
+    span { font-size: 10px; opacity: 0.9; }
+  }
+}
+
+.linea { position: relative; }
+
+.paso {
+  display: flex;
+  gap: 14px;
+  position: relative;
+  padding-bottom: 16px;
+
+  .paso-marca {
+    flex: 0 0 40px;
+    display: flex;
+    justify-content: center;
+    position: relative;
+  }
+  &:not(.ultimo) .paso-marca::after {
+    content: '';
+    position: absolute;
+    top: 42px; bottom: -16px; left: 50%;
+    width: 3px; margin-left: -1.5px;
+    border-radius: 2px;
+    background: repeating-linear-gradient(to bottom, #94a3b8 0 5px, transparent 5px 9px);
+  }
+
+  .punto {
+    width: 40px; height: 40px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px;
+    background: #fff;
+    color: #64748b;
+    border: 2px solid #cbd5e1;
+    z-index: 1;
+  }
+  &.original .punto { color: #1d4ed8; border-color: #93c5fd; background: #eff6ff; }
+  &.actual .punto { color: #fff; border-color: #00A859; background: #00A859; box-shadow: 0 0 0 5px rgba(0, 168, 89, 0.15); }
+
+  .paso-card {
+    flex: 1;
+    min-width: 0;
+    display: flex; flex-direction: column; gap: 4px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+
+    h4 { margin: 0; font-size: 15px; color: #0f172a; word-break: break-word; }
+    .paso-etiqueta {
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;
+      color: #64748b;
+    }
+    .paso-doc { font-size: 12px; color: #475569; }
+  }
+  &.original .paso-card { border-left: 4px solid #3b82f6; .paso-etiqueta { color: #1d4ed8; } }
+  &.actual .paso-card {
+    border-color: #00A859; border-left-width: 4px;
+    background: linear-gradient(180deg, #f0fdf6 0%, #fff 60%);
+    .paso-etiqueta { color: #00A859; }
+    h4 { color: #007a42; }
+  }
+
+  .paso-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #334155;
+    font-size: 11.5px; font-weight: 600;
+    ion-icon { font-size: 13px; }
+    &.precio { background: #e6f7ef; color: #007a42; }
+  }
+}
+
+
+/* Filtro por fechas de venta */
+.filtro-fechas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+
+  label {
+    flex: 1 1 130px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    span {
+      display: flex; align-items: center; gap: 4px;
+      font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px;
+    }
+    input {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      background: #f8fafc;
+      font-size: 14px;
+      color: #0f172a;
+      &:focus { outline: none; border-color: #00A859; }
+    }
+  }
+  .btn-limpiar-fechas {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 9px 12px;
+    border: 1px solid #fca5a5;
+    border-radius: 10px;
+    background: #fff;
+    color: #dc2626;
+    font-size: 12px; font-weight: 700;
+  }
+}
+
+
+.comp-sin-valor {
+  margin: 14px 0 4px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+}

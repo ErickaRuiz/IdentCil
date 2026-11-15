@@ -5,7 +5,7 @@
         <ion-icon slot="icon-only" name="arrow-back-outline"></ion-icon>
       </ion-button>
     </ion-buttons>
-    <ion-title style="font-weight: 800; font-size: 1.1rem;">Historial de Salidas</ion-title>
+    <ion-title style="font-weight: 800; font-size: 1.1rem;">Historial de Despacho</ion-title>
   </ion-toolbar>
 </ion-header>
 
@@ -14,6 +14,74 @@
   <ion-refresher slot="fixed" (ionRefresh)="cargarHistorial(); $event.target.complete()">
     <ion-refresher-content></ion-refresher-content>
   </ion-refresher>
+
+  <!-- Reporte rápido: búsqueda por serie (escribir, QR/código de barras o cámara) + Propiedad + fechas -->
+  <div class="filtros-card">
+    <div class="filtros-titulo">Reporte rápido</div>
+    <div class="filtros-busqueda">
+      <input class="filtros-input" type="text" placeholder="Serie o código del cilindro" [(ngModel)]="busquedaSerie"
+        (ngModelChange)="onFiltroCambia()" />
+      <button type="button" class="filtro-icon-btn qr" (click)="escanearBusqueda()" aria-label="Escanear código de barras o QR">
+        <ion-icon name="qr-code-outline"></ion-icon>
+      </button>
+      <button type="button" class="filtro-icon-btn foto" (click)="fotoBusqueda()" aria-label="Buscar con la cámara">
+        <ion-icon name="camera-outline"></ion-icon>
+      </button>
+    </div>
+
+    <div class="filtros-label">Propiedad</div>
+    <div class="filtros-chips">
+      <button type="button" class="filtro-chip" [class.activo]="filtroPropiedad === 'TODOS'" (click)="cambiarPropiedad('TODOS')">Todos</button>
+      <button type="button" class="filtro-chip" [class.activo]="filtroPropiedad === 'CLIENTE'" (click)="cambiarPropiedad('CLIENTE')">Cliente</button>
+      <button type="button" class="filtro-chip" [class.activo]="filtroPropiedad === 'ELECTRAMETAL'" (click)="cambiarPropiedad('ELECTRAMETAL')">Electrametal</button>
+    </div>
+
+    <div class="filtros-fechas">
+      <label>Desde
+        <input type="date" class="filtros-input" [(ngModel)]="fechaDesde" (ngModelChange)="onFiltroCambia()" />
+      </label>
+      <label>Hasta
+        <input type="date" class="filtros-input" [(ngModel)]="fechaHasta" (ngModelChange)="onFiltroCambia()" />
+      </label>
+    </div>
+
+    <button *ngIf="hayFiltros" type="button" class="filtro-limpiar" (click)="limpiarFiltros()">Limpiar filtros</button>
+  </div>
+
+  <!-- Reporte de asignaciones (solo con Propiedad = Electrametal): cilindros entregados a cada cliente por tipo de gas -->
+  <div class="reporte-card" *ngIf="filtroPropiedad === 'ELECTRAMETAL'">
+    <div class="filtros-titulo">Reporte de asignaciones · cilindros de ELECTRAMETAL</div>
+
+    <div *ngIf="cargandoReporte" style="text-align: center; padding: 14px 0;">
+      <ion-spinner name="crescent" style="color: #e11d48;"></ion-spinner>
+    </div>
+
+    <p *ngIf="!cargandoReporte && reporte.length === 0" class="reporte-vacio">
+      No hay cilindros de Electrametal asignados a clientes en ese rango de fechas.
+    </p>
+
+    <div *ngIf="!cargandoReporte && reporte.length > 0">
+      <div class="reporte-resumen">
+        <span *ngFor="let g of reporteTotalesGas" class="reporte-pill">{{ g.gas }}: <strong>{{ g.total }}</strong></span>
+        <span class="reporte-pill total">Total: <strong>{{ reporteTotal }}</strong></span>
+      </div>
+
+      <div *ngFor="let cli of reporte" class="reporte-cliente">
+        <div class="reporte-cliente-head">
+          <span>🚚 {{ cli.cliente }}</span>
+          <strong>{{ cli.total }}</strong>
+        </div>
+        <div *ngFor="let g of cli.gases" class="reporte-gas">
+          <div class="reporte-gas-head">{{ g.gas }} · {{ g.cilindros.length }}</div>
+          <div *ngFor="let c of g.cilindros" class="reporte-fila">
+            • <strong>{{ c.serie }}</strong>
+            <span *ngIf="c.capacidad && c.capacidad !== '—'">({{ c.capacidad }})</span>
+            <span class="reporte-fecha">{{ c.fecha | date:'dd/MM/yyyy' }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Indicador de carga -->
   <div *ngIf="cargando" style="text-align: center; padding: 40px 10px;">
@@ -28,98 +96,98 @@
     <p style="color: #94a3b8; font-size: 0.85rem;">Aún no se han guardado registros de salida de cilindros.</p>
   </div>
 
+  <!-- Sin resultados con los filtros actuales -->
+  <div *ngIf="!cargando && listaSalidas.length > 0 && listaFiltrada.length === 0" style="text-align: center; padding: 24px 20px;">
+    <p style="color: #94a3b8; font-size: 0.85rem;">Ningún despacho coincide con los filtros.</p>
+  </div>
+
   <!-- Lista de Tarjetas de Historial -->
-  <div *ngIf="!cargando && listaSalidas.length > 0">
-    <ion-card *ngFor="let item of listaSalidas" class="historial-card" (click)="verDetalle(item)" button="true">
-      <ion-card-content style="padding: 14px;">
+  <div *ngIf="!cargando && listaSalidas.length > 0" class="sal-lista">
+    <div class="sal-card" *ngFor="let item of listaFiltrada" [attr.data-estado]="item.estado" (click)="verDetalle(item)">
 
-        <!-- Encabezado con Fecha de Salida -->
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-          <span style="font-size: 0.75rem; font-weight: 700; color: #64748b;">
-            📅 {{ item.created_at | date:'dd/MM/yyyy hh:mm a' }}
-          </span>
-          <span class="badge-estado" [attr.data-estado]="item.estado">
-            {{ item.estado || 'SALIDA' }}
-          </span>
+      <div class="sal-top">
+        <span class="sal-fecha">
+          <ion-icon name="calendar-outline"></ion-icon>
+          {{ item.created_at | date:'dd/MM/yyyy' }} · {{ item.created_at | date:'hh:mm a' }}
+        </span>
+        <span class="sal-estado">{{ item.estado || 'SALIDA' }}</span>
+      </div>
+
+      <div class="sal-firma" [class.firmado]="firmasCompletas(item)">
+        <ion-icon [name]="firmasCompletas(item) ? 'checkmark-circle-outline' : 'alert-circle-outline'"></ion-icon>
+        {{ textoEstadoFirmas(item) }}
+      </div>
+
+      <h3 class="sal-titulo">{{ obtenerNombreEntidad(item) }}</h3>
+
+      <div class="sal-meta">
+        <span class="chip salida"><ion-icon name="business-outline"></ion-icon> Salió de: {{ obtenerNombreAlmacen(item) }}</span>
+        <span class="chip" *ngIf="obtenerNombreAlmacenDestino(item)"><ion-icon name="swap-horizontal-outline"></ion-icon> A: {{ obtenerNombreAlmacenDestino(item) }}</span>
+      </div>
+      <div class="sal-direccion" *ngIf="obtenerDireccionEntidad(item)">
+        <ion-icon name="location-outline"></ion-icon>
+        <span>{{ obtenerDireccionEntidad(item) }}</span>
+      </div>
+
+      <!-- Préstamo -->
+      <div class="sal-aviso prestamo" *ngIf="vencimientoDe(item)" [class.vencido]="prestamoVencido(item)">
+        <ion-icon name="hourglass-outline"></ion-icon>
+        <div>
+          <strong>Préstamo {{ textoPrestamo(item) }}</strong> · vence {{ vencimientoDe(item) | date:'dd/MM/yyyy hh:mm a' }}
+          <div class="sal-aviso-fuerte">{{ tiempoRestante(item) }}</div>
         </div>
+      </div>
 
-        <!-- Quién se llevó el cilindro -->
-        <h3 class="entidad-title">
-          🚚 {{ obtenerNombreEntidad(item) }}
-        </h3>
-
-        <!-- Datos Generales -->
-        <div
-          style="display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 0.8rem; color: #475569;">
-          <span class="origen-line">📦 <strong>Salió de:</strong> {{ obtenerNombreAlmacen(item) }}</span>
-          <span *ngIf="obtenerDireccionEntidad(item)" class="origen-line">
-            📍 <strong>Dirección:</strong> {{ obtenerDireccionEntidad(item) }}
-          </span>
-          <span *ngIf="obtenerNombreAlmacenDestino(item)" class="origen-line">
-            🏭 <strong>Transferido a:</strong> {{ obtenerNombreAlmacenDestino(item) }}
-          </span>
-        </div>
-
-        <!-- Préstamo -->
-        <div *ngIf="vencimientoDe(item)"
-          style="font-size: 0.8rem; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; line-height: 1.35;"
-          [style.background]="prestamoVencido(item) ? '#fee2e2' : '#fff7ed'"
-          [style.color]="prestamoVencido(item) ? '#b91c1c' : '#9a3412'">
-          ⏳ <strong>Préstamo {{ textoPrestamo(item) }}</strong> · vence {{ vencimientoDe(item) | date:'dd/MM/yyyy hh:mm
-          a' }}
-          <br><strong>{{ tiempoRestante(item) }}</strong>
-        </div>
-
-        <!-- Garantía -->
-        <div *ngIf="tieneGarantia(item)"
-          style="font-size: 0.8rem; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; line-height: 1.35; background: #fff1f2; color: #9f1239;">
-          💵 Total <strong>{{ montoGarantia(item, 'total') }}</strong> ·
+      <!-- Garantía -->
+      <div class="sal-aviso garantia" *ngIf="tieneGarantia(item)">
+        <ion-icon name="cash-outline"></ion-icon>
+        <div>
+          Total <strong>{{ montoGarantia(item, 'total') }}</strong> ·
           A cuenta <strong>{{ montoGarantia(item, 'cuenta') }}</strong> ·
           Resta <strong>{{ montoGarantia(item, 'restante') }}</strong>
         </div>
+      </div>
 
-        <!-- Bloque de Cilindros Incluidos -->
-        <div class="cilindros-box">
-          <div class="cilindros-box-header">
-            CILINDROS ENTREGADOS ({{ cilindrosVisibles(item).length }}):
-          </div>
-          <div *ngFor="let cil of cilindrosVisibles(item)" class="cilindro-row">
-            • Serie:
-            <strong style="color: #0f172a;">
-              {{ cil.numero_serie }}
-            </strong>
-
-            <span *ngIf="cil.tipo_gas">
-              | {{ cil.tipo_gas }}
-            </span>
-
-            <span *ngIf="obtenerCapacidadCilindro(cil) as capacidad">
-              ({{ capacidad }})
-            </span>
-          </div>
+      <!-- Cilindros -->
+      <div class="sal-cils">
+        <div class="sal-cils-titulo">
+          <ion-icon name="flask-outline"></ion-icon>
+          {{ cilindrosVisibles(item).length }} cilindro{{ cilindrosVisibles(item).length === 1 ? '' : 's' }} entregado{{ cilindrosVisibles(item).length === 1 ? '' : 's' }}
         </div>
-
-        <!-- Observación opcional -->
-        <p *ngIf="item.observacion" class="observacion-text">
-          📝 {{ item.observacion }}
-        </p>
-
-        <!-- Acciones: editar / eliminar / ver detalle -->
-        <div class="acciones-row" (click)="$event.stopPropagation()">
-          <button class="accion-btn editar" (click)="abrirEditar(item, $event)">
-            <ion-icon name="create-outline"></ion-icon> Editar
-          </button>
-          <button class="accion-btn pdf" (click)="verComprobante(item, $event)">
-            <ion-icon name="eye-outline"></ion-icon> Ver
-          </button>
-          <button *ngIf="puedeEliminar" class="accion-btn eliminar" (click)="confirmarEliminar(item, $event)">
-            <ion-icon name="trash-outline"></ion-icon> Eliminar
-          </button>
-          <span class="ver-detalle-hint" (click)="verDetalle(item)">Ver detalle ›</span>
+        <div class="sal-cil" *ngFor="let cil of cilindrosVisibles(item)">
+          <span class="serie">{{ cil.numero_serie }}</span>
+          <span class="dato" *ngIf="cil.tipo_gas">{{ cil.tipo_gas }}</span>
+          <span class="dato" *ngIf="obtenerCapacidadCilindro(cil) as capacidad">{{ capacidad }}</span>
+          <span *ngIf="etiquetaPropiedad(cil)" class="badge-propiedad" [attr.data-propiedad]="propiedadDe(cil)">{{ etiquetaPropiedad(cil) }}</span>
         </div>
+      </div>
 
-      </ion-card-content>
-    </ion-card>
+      <div class="sal-nota" *ngIf="item.observacion">
+        <ion-icon name="reader-outline"></ion-icon>
+        <span>{{ item.observacion }}</span>
+      </div>
+
+      <div class="sal-acciones" (click)="$event.stopPropagation()">
+        <button class="accion-btn editar" (click)="abrirEditar(item, $event)">
+          <ion-icon name="create-outline"></ion-icon> Editar
+        </button>
+        <button *ngIf="!estaFirmado(item, 'ENTREGA')" class="accion-btn firma" (click)="firmarSalida(item, 'ENTREGA', $event)">
+          <ion-icon name="create-outline"></ion-icon> Firma entrega
+        </button>
+        <button *ngIf="!estaFirmado(item, 'CLIENTE')" class="accion-btn firma" (click)="firmarSalida(item, 'CLIENTE', $event)">
+          <ion-icon name="create-outline"></ion-icon> Firma cliente
+        </button>
+        <button class="accion-btn pdf" (click)="verComprobante(item, $event)">
+          <ion-icon name="eye-outline"></ion-icon> Ver
+        </button>
+        <button *ngIf="puedeEliminar" class="accion-btn eliminar" (click)="confirmarEliminar(item, $event)">
+          <ion-icon name="trash-outline"></ion-icon> Eliminar
+        </button>
+        <button class="accion-btn detalle" (click)="verDetalle(item)">
+          Detalle <ion-icon name="chevron-forward-outline"></ion-icon>
+        </button>
+      </div>
+    </div>
   </div>
 
   <!-- Modal de Detalle -->
@@ -136,131 +204,138 @@
         </ion-toolbar>
       </ion-header>
 
-      <ion-content class="ion-padding" style="--background: #f8fafc;" *ngIf="itemSeleccionado">
+      <ion-content style="--background: #f1f5f9;" *ngIf="itemSeleccionado">
+        <div class="det-wrap" [attr.data-estado]="itemSeleccionado.estado">
 
-        <div class="detalle-badge-row">
-          <span class="badge-estado" [attr.data-estado]="itemSeleccionado.estado">{{ itemSeleccionado.estado || 'SALIDA'
-            }}</span>
-          <span class="detalle-fecha">
-            📅 {{ itemSeleccionado.created_at | date:'dd/MM/yyyy hh:mm a' }}
-          </span>
-        </div>
-
-        <h2 class="detalle-entidad">🚚 {{ obtenerNombreEntidad(itemSeleccionado) }}</h2>
-        <p *ngIf="obtenerDocumentoEntidad(itemSeleccionado)" class="detalle-doc">
-          Doc: {{ obtenerDocumentoEntidad(itemSeleccionado) }}
-        </p>
-
-        <!-- Dirección del cliente / empresa según su registro -->
-        <div class="origen-box" *ngIf="obtenerDireccionEntidad(itemSeleccionado)" style="margin-bottom: 10px;">
-          <div class="origen-box-label">DIRECCIÓN DEL CLIENTE / EMPRESA</div>
-          <div class="origen-box-value">📍 {{ obtenerDireccionEntidad(itemSeleccionado) }}</div>
-        </div>
-
-        <!-- Origen destacado -->
-        <div class="origen-box">
-          <div class="origen-box-label">SALIÓ DEL ALMACÉN</div>
-          <div class="origen-box-value">📦 {{ obtenerNombreAlmacen(itemSeleccionado) }}</div>
-        </div>
-
-        <!-- Destino (solo si fue transferencia interna a otro almacén) -->
-        <div class="origen-box" *ngIf="obtenerNombreAlmacenDestino(itemSeleccionado)" style="margin-top: 10px;">
-          <div class="origen-box-label">TRANSFERIDO AL ALMACÉN</div>
-          <div class="origen-box-value">🏭 {{ obtenerNombreAlmacenDestino(itemSeleccionado) }}</div>
-        </div>
-
-        <!-- Préstamo -->
-        <div class="origen-box" *ngIf="vencimientoDe(itemSeleccionado)" style="margin-top: 14px;">
-          <div class="origen-box-label">PRÉSTAMO</div>
-          <div class="origen-box-value">⏳ {{ textoPrestamo(itemSeleccionado) }}</div>
-          <div style="font-size: 0.82rem; color: #475569; margin-top: 4px;">
-            Vence: <strong>{{ vencimientoDe(itemSeleccionado) | date:'dd/MM/yyyy hh:mm a' }}</strong>
-          </div>
-          <div style="font-size: 0.82rem; font-weight: 800; margin-top: 2px;"
-            [style.color]="prestamoVencido(itemSeleccionado) ? '#b91c1c' : '#9a3412'">
-            {{ tiempoRestante(itemSeleccionado) }}
-          </div>
-
-          <div *ngIf="avisosDe(itemSeleccionado).length > 0" style="margin-top: 10px;">
-            <div
-              style="font-size: 0.68rem; font-weight: 800; color: #e11d48; text-transform: uppercase; letter-spacing: 0.4px;">
-              Avisos al cliente
+          <!-- Cabecera -->
+          <div class="det-hero">
+            <div class="det-hero-top">
+              <span class="sal-estado">{{ itemSeleccionado.estado || 'SALIDA' }}</span>
+              <span class="det-fecha">
+                <ion-icon name="calendar-outline"></ion-icon>
+                {{ itemSeleccionado.created_at | date:'dd/MM/yyyy hh:mm a' }}
+              </span>
             </div>
-            <div *ngFor="let a of avisosDe(itemSeleccionado)"
-              style="display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; color: #475569; padding: 3px 0;">
-              <span>{{ a.tipo }}<span *ngIf="a.cuando"> · {{ a.cuando | date:'dd/MM hh:mm a' }}</span></span>
-              <strong [style.color]="a.enviado ? '#15803d' : '#b45309'">{{ a.enviado ? 'Enviado' : 'Pendiente'
-                }}</strong>
+            <h2>{{ obtenerNombreEntidad(itemSeleccionado) }}</h2>
+            <p *ngIf="obtenerDocumentoEntidad(itemSeleccionado)">{{ etiquetaDocumento(itemSeleccionado) }}: {{ obtenerDocumentoEntidad(itemSeleccionado) }}</p>
+          </div>
+
+          <!-- Datos -->
+          <div class="det-grid">
+            <div class="det-dato">
+              <span class="lbl"><ion-icon name="business-outline"></ion-icon> Salió del almacén</span>
+              <strong>{{ obtenerNombreAlmacen(itemSeleccionado) }}</strong>
+            </div>
+            <div class="det-dato" *ngIf="obtenerNombreAlmacenDestino(itemSeleccionado)">
+              <span class="lbl"><ion-icon name="swap-horizontal-outline"></ion-icon> Transferido al almacén</span>
+              <strong>{{ obtenerNombreAlmacenDestino(itemSeleccionado) }}</strong>
+            </div>
+            <div class="det-dato" *ngIf="obtenerDireccionEntidad(itemSeleccionado)">
+              <span class="lbl"><ion-icon name="location-outline"></ion-icon> Dirección del cliente / empresa</span>
+              <strong>{{ obtenerDireccionEntidad(itemSeleccionado) }}</strong>
             </div>
           </div>
+
+          <!-- Préstamo -->
+          <div class="det-panel" *ngIf="vencimientoDe(itemSeleccionado)" [class.vencido]="prestamoVencido(itemSeleccionado)">
+            <div class="det-panel-titulo"><ion-icon name="hourglass-outline"></ion-icon> Préstamo</div>
+            <div class="det-fila"><span>Tipo</span><strong>{{ textoPrestamo(itemSeleccionado) }}</strong></div>
+            <div class="det-fila"><span>Vence</span><strong>{{ vencimientoDe(itemSeleccionado) | date:'dd/MM/yyyy hh:mm a' }}</strong></div>
+            <div class="det-resalte">{{ tiempoRestante(itemSeleccionado) }}</div>
+
+            <div *ngIf="avisosDe(itemSeleccionado).length > 0" class="det-avisos">
+              <div class="det-avisos-titulo">Avisos al cliente</div>
+              <div class="det-aviso" *ngFor="let a of avisosDe(itemSeleccionado)">
+                <span>{{ a.tipo }}<span *ngIf="a.cuando"> · {{ a.cuando | date:'dd/MM hh:mm a' }}</span></span>
+                <span class="estado-aviso" [class.ok]="a.enviado">{{ a.enviado ? 'Enviado' : 'Pendiente' }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Garantía -->
+          <div class="det-panel garantia" *ngIf="tieneGarantia(itemSeleccionado)">
+            <div class="det-panel-titulo"><ion-icon name="cash-outline"></ion-icon> Garantía</div>
+            <div class="det-fila"><span>Monto total</span><strong>{{ montoGarantia(itemSeleccionado, 'total') }}</strong></div>
+            <div class="det-fila"><span>Dejó a cuenta</span><strong>{{ montoGarantia(itemSeleccionado, 'cuenta') }}</strong></div>
+            <div class="det-fila total"><span>Restante por pagar</span><strong>{{ montoGarantia(itemSeleccionado, 'restante') }}</strong></div>
+            <div class="det-fila"><span>Estado</span><strong>{{ estadoGarantiaTexto(itemSeleccionado) }}</strong></div>
+            <div class="det-fila" *ngIf="itemSeleccionado.garantia_nota"><span>Detalle</span><strong>{{ itemSeleccionado.garantia_nota }}</strong></div>
+          </div>
+
+          <!-- Cilindros -->
+          <div class="det-seccion-titulo">
+            <ion-icon name="flask-outline"></ion-icon>
+            Cilindros entregados ({{ cilindrosVisibles(itemSeleccionado).length }})
+          </div>
+          <div class="det-cil" *ngFor="let cil of cilindrosVisibles(itemSeleccionado)">
+            <div class="det-cil-serie">
+              <span>Serie</span>
+              <strong>{{ cil.numero_serie }}</strong>
+            </div>
+            <div class="det-cil-chips">
+              <span class="chip" *ngIf="cil.tipo_gas">{{ cil.tipo_gas }}</span>
+              <span class="chip" *ngIf="obtenerCapacidadCilindro(cil) as capacidad">{{ capacidad }}</span>
+              <span *ngIf="etiquetaPropiedad(cil)" class="badge-propiedad" [attr.data-propiedad]="propiedadDe(cil)">Propiedad: {{ etiquetaPropiedad(cil) }}</span>
+            </div>
+          </div>
+
+          <!-- Firmas de validación: quien entrega y cliente -->
+          <div class="det-firma" [class.firmado]="firmasCompletas(itemSeleccionado)">
+            <div class="det-panel-titulo"><ion-icon name="create-outline"></ion-icon> Firmas de validación</div>
+
+            <div class="det-firma-bloque">
+              <div class="det-firma-rotulo">Entregado por</div>
+              <ng-container *ngIf="estaFirmado(itemSeleccionado, 'ENTREGA'); else sinFirmaEnt">
+                <img class="det-firma-img" [src]="firmaDe(itemSeleccionado, 'ENTREGA')" alt="Firma de quien entrega" />
+                <div class="det-firma-fecha" *ngIf="firmaFechaDe(itemSeleccionado, 'ENTREGA')">
+                  Firmado el {{ firmaFechaDe(itemSeleccionado, 'ENTREGA') | date:'dd/MM/yyyy hh:mm a' }}
+                </div>
+              </ng-container>
+              <ng-template #sinFirmaEnt><div class="det-firma-fecha">Sin firma.</div></ng-template>
+              <button type="button" class="det-btn firmar" (click)="firmarSalida(itemSeleccionado, 'ENTREGA', $event)">
+                <ion-icon name="create-outline"></ion-icon> {{ estaFirmado(itemSeleccionado, 'ENTREGA') ? 'Volver a firmar (entrega)' : 'Firmar entrega' }}
+              </button>
+              <button *ngIf="estaFirmado(itemSeleccionado, 'ENTREGA')" type="button" class="det-btn quitar" (click)="eliminarFirma(itemSeleccionado, 'ENTREGA', $event)">
+                <ion-icon name="trash-outline"></ion-icon> Eliminar firma de entrega
+              </button>
+            </div>
+
+            <div class="det-firma-bloque">
+              <div class="det-firma-rotulo">Recibido conforme (cliente)</div>
+              <ng-container *ngIf="estaFirmado(itemSeleccionado, 'CLIENTE'); else sinFirmaCli">
+                <img class="det-firma-img" [src]="firmaDe(itemSeleccionado, 'CLIENTE')" alt="Firma del cliente" />
+                <div class="det-firma-fecha" *ngIf="firmaFechaDe(itemSeleccionado, 'CLIENTE')">
+                  Firmado el {{ firmaFechaDe(itemSeleccionado, 'CLIENTE') | date:'dd/MM/yyyy hh:mm a' }}
+                </div>
+              </ng-container>
+              <ng-template #sinFirmaCli><div class="det-firma-fecha">Sin firma.</div></ng-template>
+              <button type="button" class="det-btn firmar" (click)="firmarSalida(itemSeleccionado, 'CLIENTE', $event)">
+                <ion-icon name="create-outline"></ion-icon> {{ estaFirmado(itemSeleccionado, 'CLIENTE') ? 'Volver a firmar (cliente)' : 'Firmar cliente' }}
+              </button>
+              <button *ngIf="estaFirmado(itemSeleccionado, 'CLIENTE')" type="button" class="det-btn quitar" (click)="eliminarFirma(itemSeleccionado, 'CLIENTE', $event)">
+                <ion-icon name="trash-outline"></ion-icon> Eliminar firma del cliente
+              </button>
+            </div>
+
+            <div class="det-firma-fecha" *ngIf="!firmasCompletas(itemSeleccionado)">El comprobante saldrá sin la firma que falte.</div>
+          </div>
+
+          <!-- Observación -->
+          <div class="sal-nota" *ngIf="itemSeleccionado.observacion">
+            <ion-icon name="reader-outline"></ion-icon>
+            <span>{{ itemSeleccionado.observacion }}</span>
+          </div>
+
+          <!-- Acciones -->
+          <ion-button expand="block" class="btn-pdf" (click)="descargarComprobante(itemSeleccionado)">
+            <ion-icon name="download-outline" slot="start"></ion-icon>
+            Descargar PDF
+          </ion-button>
+          <button type="button" class="det-btn editar" (click)="abrirEditar(itemSeleccionado, $event); cerrarDetalle()">
+            <ion-icon name="create-outline"></ion-icon> Editar este registro
+          </button>
+
         </div>
-
-        <!-- Garantía -->
-        <div class="origen-box" *ngIf="tieneGarantia(itemSeleccionado)" style="margin-top: 14px;">
-          <div class="origen-box-label">GARANTÍA</div>
-          <div
-            style="display: flex; justify-content: space-between; font-size: 0.85rem; color: #475569; padding: 3px 0;">
-            <span>Monto total</span><strong>{{ montoGarantia(itemSeleccionado, 'total') }}</strong>
-          </div>
-          <div
-            style="display: flex; justify-content: space-between; font-size: 0.85rem; color: #475569; padding: 3px 0;">
-            <span>Dejó a cuenta</span><strong>{{ montoGarantia(itemSeleccionado, 'cuenta') }}</strong>
-          </div>
-          <div
-            style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px; padding-top: 6px; border-top: 1px dashed #fecdd3; color: #be123c;">
-            <span style="font-weight: 700;">Restante por pagar</span>
-            <strong style="font-size: 1.05rem;">{{ montoGarantia(itemSeleccionado, 'restante') }}</strong>
-          </div>
-          <div style="font-size: 0.8rem; color: #475569; margin-top: 8px;">
-            Estado: <strong>{{ estadoGarantiaTexto(itemSeleccionado) }}</strong>
-          </div>
-          <div *ngIf="itemSeleccionado.garantia_nota" style="font-size: 0.8rem; color: #475569; margin-top: 2px;">
-            Detalle: {{ itemSeleccionado.garantia_nota }}
-          </div>
-        </div>
-
-        <!-- Cilindros completos -->
-        <div class="cilindros-box" style="margin-top: 14px;">
-          <div class="cilindros-box-header">
-            CILINDROS ENTREGADOS
-            ({{ cilindrosVisibles(itemSeleccionado).length }}):
-          </div>
-
-          <div *ngFor="let cil of cilindrosVisibles(itemSeleccionado)" class="cilindro-row">
-            • Serie:
-            <strong style="color: #0f172a;">
-              {{ cil.numero_serie }}
-            </strong>
-
-            <span *ngIf="cil.tipo_gas">
-              | {{ cil.tipo_gas }}
-            </span>
-
-            <span *ngIf="obtenerCapacidadCilindro(cil) as capacidad">
-              ({{ capacidad }})
-            </span>
-          </div>
-        </div>
-
-
-
-        <!-- Observación -->
-        <p *ngIf="itemSeleccionado.observacion" class="observacion-text" style="margin-top: 14px;">
-          📝 {{ itemSeleccionado.observacion }}
-        </p>
-
-        <ion-button expand="block" color="danger" style="margin-top: 18px;"
-          (click)="descargarComprobante(itemSeleccionado)">
-          <ion-icon name="download-outline" slot="start"></ion-icon>
-          Descargar PDF
-        </ion-button>
-
-        <ion-button expand="block" fill="outline" color="medium" style="margin-top: 10px;"
-          (click)="abrirEditar(itemSeleccionado, $event); cerrarDetalle()">
-          <ion-icon name="create-outline" slot="start"></ion-icon>
-          Editar este registro
-        </ion-button>
-
       </ion-content>
     </ng-template>
   </ion-modal>
@@ -293,6 +368,50 @@
 
         <img *ngFor="let pag of paginasPreview" [src]="pag"
           style="display: block; width: 100%; background: #ffffff; margin-bottom: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.2);">
+      </ion-content>
+    </ng-template>
+  </ion-modal>
+
+  <!-- Modal: firma del cliente para validar la entrega (mismo diseño que el Recojo) -->
+  <ion-modal [isOpen]="modalFirmaAbierta" [backdropDismiss]="false" (didPresent)="prepararCanvasFirma()"
+    (didDismiss)="alCerrarseModalFirma()">
+    <ng-template>
+      <ion-header class="ion-no-border">
+        <ion-toolbar style="--background: #e11d48; --color: #ffffff; padding: 0 4px;">
+          <ion-title style="font-weight: 800; font-size: 1.05rem;">{{ ordenPorFirmar?.titulo || 'Firma del cliente' }}</ion-title>
+          <ion-buttons slot="end">
+            <ion-button (click)="omitirFirma()" style="--color: #ffffff; font-weight: 700;">
+              {{ ordenPorFirmar?.textoSalir || 'Firmar después' }}
+            </ion-button>
+          </ion-buttons>
+        </ion-toolbar>
+      </ion-header>
+
+      <ion-content style="--background: #f8fafc;">
+        <div class="firma-contenido" *ngIf="ordenPorFirmar">
+          <p class="firma-intro">{{ ordenPorFirmar.intro }}</p>
+
+          <div class="firma-resumen">
+            <div><strong>{{ ordenPorFirmar.etiqueta }}:</strong> {{ ordenPorFirmar.nombre }}</div>
+            <div class="firma-servicio" *ngFor="let it of ordenPorFirmar.items">
+              <span>{{ it.izq }}</span>
+              <span *ngIf="it.der">{{ it.der }}</span>
+            </div>
+            <div class="firma-total"><strong>{{ ordenPorFirmar.total }}</strong></div>
+          </div>
+
+          <canvas id="canvasFirmaHistorial" class="firma-canvas" width="700" height="280" (pointerdown)="iniciarTrazo($event)"
+            (pointermove)="trazar($event)" (pointerup)="terminarTrazo()" (pointercancel)="terminarTrazo()"></canvas>
+          <p class="hint-text">Firma con el dedo dentro del recuadro.</p>
+
+          <div class="firma-acciones">
+            <ion-button fill="outline" color="danger" (click)="limpiarFirma()">Borrar</ion-button>
+            <ion-button [disabled]="!hayFirma" (click)="confirmarFirma()"
+              style="--background: #e11d48; --color: #ffffff;">
+              Confirmar firma
+            </ion-button>
+          </div>
+        </div>
       </ion-content>
     </ng-template>
   </ion-modal>

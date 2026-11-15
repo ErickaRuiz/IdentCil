@@ -57,6 +57,25 @@ import {
 import { SupabaseService } from '../services/supabase';
 import { normalizarSerie, obtenerEstado, cargarEstados, haSalido, EstadoCilindro } from '../services/cilindro-estado';
 
+/** Una fila de la tabla en tiempo real del recojo de cilindros de proveedor. */
+interface FilaProveedor {
+  serie: string;
+  tipo_gas: string;
+  capacidad: string;
+  codigo: string;          // código de producto (sale solo de la tabla codigos_productos)
+  estado: 'Lleno' | 'Vacío';
+  condicion: string;       // si viene vacío: Rechazado, Fuga por vástago, P.H vencido
+  paraPH: boolean;         // el cilindro se dejó con el proveedor para su prueba hidrostática
+  fechaPH: string;         // 'YYYY-MM-DD', obligatoria si paraPH
+  marca: string;
+  anio: string;
+  phActual: string;        // P.H que ya tiene registrada el cilindro
+  fechaSalida: string;     // cuándo salió
+  lugar: string;           // a dónde / con quién salió
+  servicios: { clave: string; nombre: string; marcado: boolean; costo: any; marca: string }[];   // motivos del servicio si viene vacío
+  datos: any;              // fila del inventario (para la orden de servicio)
+}
+
 @Component({
   selector: 'app-recojo',
   templateUrl: './recojo.html',
@@ -102,6 +121,15 @@ export class RecojoComponent {
   // Almacenes disponibles para elegir a cuál regresa el cilindro
   listaAlmacenes: any[] = [];
   almacenDestinoId: number | null = null;
+
+  // --- Recojo de cilindros de proveedor ---
+  modoRecojo: 'cliente' | 'proveedor' = 'cliente';
+  listaProveedores: any[] = [];
+  proveedorId: any = null;
+  almacenProveedor: string = '';          // nombre del almacén del proveedor donde se dejaron
+  codigosProducto: any[] = [];            // tabla codigos_productos (tipo de gas + capacidad -> código)
+  filasProveedor: FilaProveedor[] = [];
+  readonly condicionesVacio = ['Rechazado', 'Fuga por vástago', 'P.H vencido'];
 
   // Cilindro que se está recogiendo (resultado de la búsqueda por serie).
   // Solo se puede guardar si esto está lleno y el cilindro figura como
@@ -183,6 +211,420 @@ export class RecojoComponent {
 
   ionViewWillEnter() {
     this.cargarAlmacenes();
+    this.cargarProveedoresYCodigos();
+  }
+
+  // =====================================================================
+  //  RECOJO DE CILINDROS DE PROVEEDOR
+  // =====================================================================
+
+  private async cargarProveedoresYCodigos() {
+    try {
+      const { data } = await this.supabase.supabase
+        .from('proveedores')
+        .select('id, razon_social, ruc, telefono, email')
+        .order('razon_social', { ascending: true });
+      this.listaProveedores = data || [];
+    } catch (err) {
+      console.warn('No se pudieron leer los proveedores:', err);
+    }
+
+    try {
+      const { data, error } = await this.supabase.supabase.from('codigos_productos').select('*');
+      if (error) console.warn('No se pudo leer la tabla codigos_productos:', error.message);
+      else this.codigosProducto = data || [];
+    } catch (err) {
+      console.warn('No se pudo leer la tabla codigos_productos:', err);
+    }
+  }
+
+  cambiarModo(modo: 'cliente' | 'proveedor') {
+    if (this.modoRecojo === modo) return;
+    this.modoRecojo = modo;
+    this.resetFormulario();
+    this.filasProveedor = [];
+    this.proveedorId = null;
+    this.almacenProveedor = '';
+    this.cdRef.detectChanges();
+  }
+
+  get hoyISO(): string {
+    return this.fechaLocalISO(new Date());
+  }
+
+  private claveTexto(v: any): string {
+    return String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/³/g, '3').replace(/\s+/g, '').toUpperCase();
+  }
+
+  /** Código de producto según el tipo de gas y la capacidad del cilindro (tabla codigos_productos). */
+  private codigoProductoDe(inv: any): string {
+    const gas = this.claveTexto(inv?.tipo_gas);
+    const cap = this.claveTexto(this.capacidadTexto(inv));
+    const fila = this.codigosProducto.find(c => this.claveTexto(c.tipo_gas) === gas && this.claveTexto(c.capacidad) === cap);
+    return fila?.codigo ? String(fila.codigo) : '';
+  }
+
+  /** Agrega el cilindro escrito / escaneado a la tabla; ya trae solo su gas, código, serie y capacidad. */
+  private async agregarCilindroProveedor(serieEscrita: string) {
+    this.buscando = true;
+    this.cdRef.detectChanges();
+
+    try {
+      const serie = normalizarSerie(serieEscrita);
+      const inv = (await this.buscarInventarioPorSeries([serie])).get(serie);
+
+      if (!inv) {
+        await this.mostrarAlerta('No encontrado', 'No se encontró ningún cilindro con esa serie.');
+        return;
+      }
+
+      if (this.filasProveedor.some(f => normalizarSerie(f.serie) === serie)) {
+        this.mostrarToast('Ese cilindro ya está en la tabla.', 'warning');
+        this.recojo.codigo_qr = '';
+        return;
+      }
+
+      const estado = await obtenerEstado(this.supabase.supabase, inv.numero_serie);
+      if (!haSalido(estado)) {
+        await this.mostrarAlerta(
+          'No se puede recoger',
+          `El cilindro ${inv.numero_serie} figura EN ALMACÉN (último movimiento: ${estado.movimiento || 'ninguno'}), no ha salido. Primero debe registrarse su Salida.`
+        );
+        return;
+      }
+
+      // Si la salida ya indicó el almacén donde se dejaron, se propone solo
+      if (!this.almacenProveedor && estado.almacenDestinoId) {
+        const alm = this.listaAlmacenes.find((a: any) => a.id === estado.almacenDestinoId);
+        if (alm) this.almacenProveedor = alm.nombre;
+      }
+
+      const lugarTexto = await this.resolverNombreCliente(estado);
+      const codigo = this.codigoProductoDe(inv);
+      this.filasProveedor = [...this.filasProveedor, {
+        serie: inv.numero_serie,
+        tipo_gas: inv.tipo_gas || '',
+        capacidad: this.capacidadTexto(inv),
+        codigo,
+        estado: 'Lleno',
+        condicion: '',
+        paraPH: false,
+        fechaPH: '',
+        marca: inv.marca || '',
+        anio: inv.anio_fabricacion ? String(inv.anio_fabricacion) : '',
+        phActual: inv.ph ? String(inv.ph) : '',
+        fechaSalida: estado.fecha ? new Date(estado.fecha).toLocaleDateString('es-PE') : '',
+        lugar: lugarTexto === 'Cliente no especificado' ? '' : lugarTexto,
+        servicios: this.serviciosRecojo.map(s => ({ ...s, marcado: false, costo: null, marca: '' })),
+        datos: inv
+      }];
+      this.recojo.codigo_qr = '';
+
+      if (!codigo && this.codigosProducto.length > 0) {
+        this.mostrarToast('Este cilindro no tiene código de producto en la tabla de códigos.', 'warning');
+      }
+    } catch (err: any) {
+      console.error('Error al agregar el cilindro del proveedor:', err);
+      this.mostrarToast('Error al buscar el cilindro: ' + (err?.message || ''), 'danger');
+    } finally {
+      this.buscando = false;
+      this.cdRef.detectChanges();
+    }
+  }
+
+  /** Costo total de los servicios marcados en un cilindro vacío. */
+  costoFila(f: FilaProveedor): number {
+    return f.servicios.filter(s => s.marcado).reduce((t, s) => t + (Number(s.costo) || 0), 0);
+  }
+
+  /** Servicios marcados de un cilindro, con el formato de la orden de servicio (o solo "Llenado"). */
+  private serviciosDeFila(f: FilaProveedor): { nombre: string; detalle: string; costo: number }[] {
+    const marcados = f.servicios.filter(s => s.marcado).map(s => ({
+      nombre: s.nombre,
+      detalle: s.clave === 'valvula' ? s.marca : '',
+      costo: Number(s.costo) || 0
+    }));
+    return marcados.length > 0 ? marcados : [{ nombre: 'Llenado', detalle: '', costo: 0 }];
+  }
+
+  /** Los recojos de proveedor recibidos llenos no tienen orden de servicio (solo los vacíos). */
+  sinOrdenServicio(r: any): boolean {
+    return String(r?.observaciones || '').startsWith('Recojo de proveedor') && r?.estado === 'Lleno';
+  }
+
+  elegirEstado(f: FilaProveedor, estado: 'Lleno' | 'Vacío') {
+    f.estado = estado;
+    this.alCambiarEstadoFila(f);
+  }
+
+  alCambiarEstadoFila(f: FilaProveedor) {
+    if (f.estado === 'Lleno') f.condicion = '';
+  }
+
+  /** Si se dejó para P.H, queda sola la condición "se recoge lleno y con su P.H" y la fecha es obligatoria. */
+  alternarParaPH(f: FilaProveedor, marcado: boolean) {
+    f.paraPH = marcado;
+    if (marcado) {
+      f.estado = 'Lleno';
+      f.condicion = 'Se recoge lleno y con su P.H';
+    } else {
+      f.condicion = '';
+      f.fechaPH = '';
+    }
+  }
+
+  quitarFila(i: number) {
+    this.filasProveedor = this.filasProveedor.filter((_, idx) => idx !== i);
+  }
+
+  /** Total de la tabla: cilindros, llenos / vacíos y cuántos de cada tipo de gas. */
+  get resumenProveedor(): string {
+    const porGas = new Map<string, number>();
+    this.filasProveedor.forEach(f => {
+      const g = (f.tipo_gas || 'SIN GAS').toUpperCase();
+      porGas.set(g, (porGas.get(g) || 0) + 1);
+    });
+    const llenos = this.filasProveedor.filter(f => f.estado === 'Lleno').length;
+    const gases = Array.from(porGas.entries()).map(([g, n]) => `${g}: ${n}`).join(' · ');
+    return `Total: ${this.filasProveedor.length} cilindro(s) · Llenos: ${llenos} · Vacíos: ${this.filasProveedor.length - llenos}` + (gases ? ` · ${gases}` : '');
+  }
+
+  private fmtFechaISO(iso: string): string {
+    const [a, m, d] = String(iso || '').split('-');
+    return a && m && d ? `${d}/${m}/${a}` : '-';
+  }
+
+  /** Orden única (para WhatsApp / correo) que reúne las órdenes de todos los cilindros del recojo. */
+  private ordenCombinada(ordenes: any[]): any {
+    const varias = ordenes.length > 1;
+    return {
+      ...ordenes[0],
+      serie: ordenes.map(o => o.serie).join(', '),
+      servicios: ordenes.flatMap(o => o.servicios.map((sv: any) => ({
+        ...sv,
+        nombre: varias ? `${o.serie} · ${sv.nombre}` : sv.nombre
+      }))),
+      total: ordenes.reduce((t, o) => t + o.total, 0)
+    };
+  }
+
+  private async ofrecerOrdenesProveedor(ordenes: any[]) {
+    const varias = ordenes.length > 1;
+    const alert = await this.alertController.create({
+      header: 'Recojo registrado',
+      message: varias ? `Se generaron ${ordenes.length} órdenes de servicio.` : 'Se generó su orden de servicio.',
+      backdropDismiss: false,
+      buttons: [
+        ...ordenes.map(o => ({
+          text: varias ? `Orden ${o.serie} (PDF / imprimir)` : 'Orden de servicio (PDF / imprimir)',
+          handler: () => { this.descargarOrdenServicio(o); return false; }
+        })),
+        {
+          text: varias ? 'Enviar órdenes por WhatsApp' : 'Enviar orden por WhatsApp',
+          handler: () => { this.enviarOrdenWhatsapp(this.ordenCombinada(ordenes)); return false; }
+        },
+        {
+          text: varias ? 'Enviar órdenes por correo' : 'Enviar orden por correo',
+          handler: () => { this.enviarOrdenCorreo(this.ordenCombinada(ordenes)); return false; }
+        },
+        { text: 'Cerrar', role: 'cancel' }
+      ]
+    });
+    await alert.present();
+  }
+
+  async guardarRecojoProveedor() {
+    if (this.cargando) return;
+
+    const prov = this.listaProveedores.find((p: any) => p.id === this.proveedorId);
+    if (!prov) { this.mostrarToast('Elige el proveedor.', 'warning'); return; }
+    if (!this.almacenProveedor.trim()) { this.mostrarToast('Indica el nombre del almacén del proveedor donde se dejaron.', 'warning'); return; }
+    if (!this.almacenDestinoId) { this.mostrarToast('Selecciona a qué almacén regresan los cilindros.', 'warning'); return; }
+    if (this.filasProveedor.length === 0) { this.mostrarToast('Agrega al menos un cilindro a la tabla.', 'warning'); return; }
+
+    const sinCondicion = this.filasProveedor.find(f => f.estado === 'Vacío' && !f.condicion);
+    if (sinCondicion) {
+      this.mostrarToast(`El cilindro ${sinCondicion.serie} viene vacío: elige su condición.`, 'warning');
+      return;
+    }
+    const sinFecha = this.filasProveedor.find(f => f.paraPH && !f.fechaPH);
+    if (sinFecha) {
+      this.mostrarToast(`Registra la fecha de la prueba hidrostática del cilindro ${sinFecha.serie}.`, 'warning');
+      return;
+    }
+
+    const sinMarca = this.filasProveedor.find(f => f.estado === 'Vacío' && f.servicios.some(s => s.clave === 'valvula' && s.marcado && !s.marca));
+    if (sinMarca) {
+      this.mostrarToast(`En "Cambio de válvula" del cilindro ${sinMarca.serie} elige el tipo de marca: China o Americana.`, 'warning');
+      return;
+    }
+
+    this.cargando = true;
+    this.cdRef.detectChanges();
+
+    const db = this.supabase.supabase;
+    const fecha = new Date();
+    const omitidos: string[] = [];
+    let guardados = 0;
+    let falloDatos = false;
+    let ordenes = 0;
+    let falloOrden = false;
+    const ordenesCreadas: { id: number | null; serie: string; servicios: { nombre: string; detalle: string; costo: number }[]; total: number; cilindro: any }[] = [];
+
+    try {
+      const usuario = await this.nombreUsuarioActual();
+      const userRes = await db.auth.getUser();
+      const usuarioId = userRes?.data?.user?.id || null;
+      const almProv = this.almacenProveedor.trim();
+
+      for (const f of [...this.filasProveedor]) {
+        const serie = normalizarSerie(f.serie);
+
+        // Evita recojos duplicados si alguien más ya lo recogió
+        const est = await obtenerEstado(db, serie);
+        if (!haSalido(est)) { omitidos.push(f.serie); continue; }
+
+        const condicion = f.paraPH ? 'Se recoge lleno y con su P.H' : f.condicion;
+        const serviciosOrden = f.estado === 'Vacío' && !f.paraPH ? this.serviciosDeFila(f) : [];
+        const textoServicios = serviciosOrden.map(sv => sv.nombre + (sv.detalle ? ` (${sv.detalle})` : '')).join(', ');
+        const motivo = f.paraPH
+          ? 'Prueba hidrostática - P.H · Se recoge lleno y con su P.H'
+          : (condicion ? `${textoServicios || 'Llenado'} · ${condicion}` : 'Llenado');
+        const observaciones = [
+          'Recojo de proveedor',
+          `Almacén del proveedor: ${almProv}`,
+          f.codigo && `Código de producto: ${f.codigo}`,
+          f.paraPH && `Fecha P.H: ${this.fmtFechaISO(f.fechaPH)}`
+        ].filter(t => !!t).join(' | ');
+
+        // 1) El recojo
+        const { error } = await db.from('recojos').insert([{
+          codigo_qr: serie,
+          cliente: prov.razon_social,
+          estado: f.estado,
+          motivo,
+          observaciones,
+          almacen_destino_id: this.almacenDestinoId,
+          fecha_recojo: fecha.toISOString()
+        }]);
+        if (error) throw error;
+
+        // 2) Reingreso al almacén (con "Recojo de ..." para que el historial lo reconozca)
+        const { error: errIng } = await db.from('ingreso_cilindros').insert([{
+          propiedad: 'ELECTRAMETAL',
+          cliente_id: null,
+          estado: f.estado === 'Vacío' ? 'VACIO' : 'DEVOLUCION',
+          almacen_id: this.almacenDestinoId,
+          observacion: [`Recojo de ${prov.razon_social}`, `Estado: ${f.estado}`, `Motivo: ${motivo}`, `Almacén del proveedor: ${almProv}`].join(' | '),
+          cilindros_ingresados: [{
+            numero_serie: serie,
+            tipo_gas: f.tipo_gas,
+            registrado_por: usuario,
+            capacidad: f.capacidad,
+            metodo_identificacion: 'qr'
+          }],
+          usuario_id: usuarioId
+        }]);
+        if (errIng) console.error('El recojo se guardó, pero no se pudo anotar el reingreso:', errIng);
+
+        // 3) Datos del cilindro que salen en su reporte: código, estado, condición y fecha de P.H
+        const cambios: any = { estado_cilindro: f.estado, condicion_cilindro: condicion || null };
+        if (f.codigo) cambios.codigo_producto = f.codigo;
+        if (f.paraPH) cambios.fecha_ph = f.fechaPH;
+        const { error: errCil } = await db.from('cilindros').update(cambios).ilike('numero_serie', this.escaparIlike(serie));
+        if (errCil) { console.error('No se pudieron guardar los datos del cilindro:', errCil); falloDatos = true; }
+
+        // 4) Cilindro recogido vacío: orden de servicio automática (queda PENDIENTE para planta / almacén)
+        if (serviciosOrden.length > 0) {
+          const totalOrden = serviciosOrden.reduce((t, sv) => t + sv.costo, 0);
+          const { data: ordNueva, error: errOrd } = await db.from('ordenes_servicio').insert([{
+            numero_serie: serie,
+            cliente: prov.razon_social,
+            sucursal: this.obtenerNombreAlmacenDestino() || '-',
+            servicios: serviciosOrden,
+            costo_total: totalOrden,
+            estado: 'PENDIENTE',
+            usuario_id: usuarioId
+          }]).select('id').single();
+          if (errOrd) { console.error('No se pudo guardar la orden de servicio:', errOrd); falloOrden = true; }
+          else {
+            ordenes++;
+            ordenesCreadas.push({ id: ordNueva?.id ?? null, serie: f.serie, servicios: serviciosOrden, total: totalOrden, cilindro: f.datos });
+          }
+        }
+
+        guardados++;
+        this.filasProveedor = this.filasProveedor.filter(x => x !== f);
+      }
+
+      if (guardados > 0) {
+        const base = falloDatos
+          ? `${guardados} recojo(s) registrado(s), pero no se pudieron guardar el estado / código / fecha de P.H en el cilindro.`
+          : `${guardados} cilindro(s) recogido(s) de ${prov.razon_social} y de vuelta en ${this.obtenerNombreAlmacenDestino()}.`;
+        const ord = ordenes > 0 ? ` Se crearon ${ordenes} orden(es) de servicio pendiente(s).` : '';
+        this.mostrarToast(base + ord + (falloOrden ? ' Alguna orden de servicio no se pudo guardar.' : ''), falloDatos || falloOrden ? 'warning' : 'success');
+      }
+      // Firma en pantalla para validar la confirmación de las órdenes de servicio (una sola firma para todas)
+      let firmaProveedor: string | null = null;
+      if (ordenesCreadas.length > 0) {
+        const combinada = {
+          cliente: prov.razon_social,
+          serie: ordenesCreadas.map(o => o.serie).join(', '),
+          servicios: ordenesCreadas.flatMap(o => o.servicios.map(sv => ({
+            nombre: `${o.serie} · ${sv.nombre}`,
+            detalle: sv.detalle,
+            costo: sv.costo
+          }))),
+          total: ordenesCreadas.reduce((t, o) => t + o.total, 0)
+        };
+        firmaProveedor = await this.pedirFirmaCliente(combinada);
+        if (firmaProveedor) {
+          for (const o of ordenesCreadas) {
+            if (o.id) await this.guardarFirmaOrden(o.id, firmaProveedor);
+          }
+        }
+      }
+
+      if (omitidos.length > 0) {
+        await this.mostrarAlerta('Cilindros omitidos', `Ya no figuran como salidos y no se recogieron: ${omitidos.join(', ')}.`);
+        this.filasProveedor = this.filasProveedor.filter(f => !omitidos.includes(f.serie));
+      }
+
+      // Igual que en el recojo de cliente: ver / imprimir la orden y enviarla por WhatsApp o correo
+      if (ordenesCreadas.length > 0) {
+        const sucursal = this.obtenerNombreAlmacenDestino() || '-';
+        const telefono = this.normalizarTelefonoPeru(String(prov.telefono || ''));
+        const email = String(prov.email || '').trim();
+        await this.ofrecerOrdenesProveedor(ordenesCreadas.map(o => ({
+          id: o.id,
+          fecha,
+          sucursal,
+          cliente: prov.razon_social,
+          serie: o.serie,
+          servicios: o.servicios,
+          total: o.total,
+          estadoCilindro: 'Vacío',
+          observaciones: '',
+          cilindro: o.cilindro || {},
+          telefono,
+          email,
+          usuario,
+          firma: firmaProveedor
+        })));
+      }
+
+      if (this.filasProveedor.length === 0) {
+        this.proveedorId = null;
+        this.almacenProveedor = '';
+        this.almacenDestinoId = null;
+      }
+    } catch (error: any) {
+      console.error('Error al guardar el recojo de proveedor:', error);
+      this.mostrarToast('Error al guardar: ' + (error?.message || 'Intente de nuevo'), 'danger');
+    } finally {
+      this.cargando = false;
+      this.cdRef.detectChanges();
+    }
   }
 
   async cargarAlmacenes() {
@@ -853,6 +1295,12 @@ export class RecojoComponent {
   async buscarCilindro() {
     const serie = this.recojo.codigo_qr.trim();
     if (!serie) return;
+
+    // En "Recojo cilindros de proveedor" cada cilindro buscado / escaneado se agrega a la tabla
+    if (this.modoRecojo === 'proveedor') {
+      await this.agregarCilindroProveedor(serie);
+      return;
+    }
 
     this.buscando = true;
     this.cilindroEncontrado = null;

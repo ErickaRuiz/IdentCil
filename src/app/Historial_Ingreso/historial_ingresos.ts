@@ -20,10 +20,9 @@ import {
   IonRefresher,
   IonRefresherContent,
   IonSpinner,
-  IonCard,
-  IonCardContent,
   IonModal,
-  IonSearchbar
+  IonSearchbar,
+  IonFooter
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import {
@@ -33,7 +32,7 @@ import {
   trashOutline,
   searchOutline,
   addCircleOutline,
-  checkmarkDoneOutline, documentTextOutline, printOutline } from 'ionicons/icons';
+  checkmarkDoneOutline, documentTextOutline, printOutline, barcodeOutline, checkmarkCircle, ellipseOutline, closeOutline, calendarOutline, locationOutline, businessOutline, personOutline, flaskOutline, chevronForwardOutline, documentOutline, readerOutline } from 'ionicons/icons';
 
 import JsBarcode from 'jsbarcode';
 import { SupabaseService } from '../services/supabase';
@@ -57,10 +56,9 @@ import { normalizarSerie } from '../services/cilindro-estado';
     IonRefresher,
     IonRefresherContent,
     IonSpinner,
-    IonCard,
-    IonCardContent,
     IonModal,
-    IonSearchbar
+    IonSearchbar,
+    IonFooter
   ]
 })
 export class HistorialIngresosPage {
@@ -85,6 +83,9 @@ export class HistorialIngresosPage {
   // aparece UNA sola vez: en su ingreso más reciente y solo si está en planta.
   visiblesPorId: Map<any, any[]> = new Map();
 
+  // RUC -> razón social ACTUAL de los proveedores (para no mostrar el nombre copiado en Clientes)
+  nombreActualPorRuc: Map<string, string> = new Map();
+
   // --- Detalle / Modal ---
   modalDetalleAbierto: boolean = false;
   itemSeleccionado: any = null;
@@ -92,6 +93,13 @@ export class HistorialIngresosPage {
   // Código de barras de cada serie del detalle (serie -> imagen) y propietario tal como está registrado en el cilindro
   codigoPorSerie: { [serie: string]: string } = {};
   propietarioPorSerie: { [serie: string]: { nombre: string; documento: string } } = {};
+
+  // --- Imprimir códigos de barras en bloques (aparte del detalle de ingreso) ---
+  modalBloquesAbierto: boolean = false;
+  bloques: { serie: string; gas: string; capacidad: string; fecha: any; seleccionado: boolean }[] = [];
+  bloquesFiltrados: { serie: string; gas: string; capacidad: string; fecha: any; seleccionado: boolean }[] = [];
+  filtroBloques: string = '';
+  generandoBloques: boolean = false;
 
   constructor(
     private supabaseService: SupabaseService,
@@ -102,11 +110,34 @@ export class HistorialIngresosPage {
     private cdRef: ChangeDetectorRef,
     private router: Router
   ) {
-    addIcons({printOutline,arrowBackOutline,documentTextOutline,searchOutline,createOutline,trashOutline,addCircleOutline,checkmarkDoneOutline,timeOutline});
+    addIcons({calendarOutline,locationOutline,businessOutline,personOutline,flaskOutline,chevronForwardOutline,documentOutline,readerOutline,barcodeOutline,checkmarkCircle,ellipseOutline,closeOutline,printOutline,arrowBackOutline,documentTextOutline,searchOutline,createOutline,trashOutline,addCircleOutline,checkmarkDoneOutline,timeOutline});
   }
 
   ionViewWillEnter() {
     this.cargarHistorial();
+  }
+
+  /**
+   * Razón social ACTUAL de los proveedores según su RUC, leída de la tabla proveedores.
+   * Así no se muestra el nombre viejo que quedó copiado en clientes.
+   */
+  private async nombresActualesPorRuc(sb: any, rucs: string[]): Promise<Map<string, string>> {
+    const mapa = new Map<string, string>();
+    const lista = Array.from(new Set((rucs || []).map(r => String(r || '').trim()).filter(r => r.length === 11)));
+    if (lista.length === 0) return mapa;
+    try {
+      const { data, error } = await sb.from('proveedores').select('ruc, razon_social').in('ruc', lista);
+      if (error) {
+        console.error('No se pudo leer proveedores:', error);
+        return mapa;
+      }
+      (data || []).forEach((p: any) => {
+        if (p?.ruc && p?.razon_social) mapa.set(String(p.ruc).trim(), String(p.razon_social).toUpperCase());
+      });
+    } catch (err) {
+      console.error('Error inesperado al leer proveedores:', err);
+    }
+    return mapa;
   }
 
   async cargarAlmacenes() {
@@ -329,6 +360,11 @@ export class HistorialIngresosPage {
         this.listaIngresos = data || [];
       }
 
+      this.nombreActualPorRuc = await this.nombresActualesPorRuc(
+        this.supabaseService.supabase,
+        this.listaIngresos.map((i: any) => String(i?.clientes?.num_documento || ''))
+      );
+
       this.recalcularVisibles();
       await this.cargarCapacidades();
       this.aplicarFiltro();
@@ -391,6 +427,10 @@ export class HistorialIngresosPage {
       return 'ELECTRAMETAL NORPERU SAC';
     }
 
+    // Si la entidad es un proveedor, se usa su nombre actual de la tabla proveedores
+    const actual = this.nombreActualPorRuc.get(String(item?.clientes?.num_documento || '').trim());
+    if (actual) return actual;
+
     if (item.clientes && item.clientes.nombre_razon_social) {
       return item.clientes.nombre_razon_social.toUpperCase();
     }
@@ -408,6 +448,15 @@ export class HistorialIngresosPage {
       return item.clientes.num_documento;
     }
     return '';
+  }
+
+  // Color de la tarjeta según el motivo / estado del ingreso
+  claseEstado(item: any): string {
+    const t = String(item?.motivo || item?.estado || '').toLowerCase();
+    if (t.includes('vac')) return 'est-vacio';
+    if (t.includes('llen')) return 'est-lleno';
+    if (t.includes('devol')) return 'est-devol';
+    return 'est-otro';
   }
 
   // Origen / almacén donde quedó registrado el ingreso
@@ -509,6 +558,109 @@ export class HistorialIngresosPage {
     if (actual) lineas.push(actual);
 
     return lineas.length ? lineas : [texto];
+  }
+
+  // ===================== CÓDIGOS DE BARRAS EN BLOQUES =====================
+
+  /** Abre la lista de todas las series en planta para elegir cuáles imprimir juntas. */
+  abrirBloques() {
+    const vistas = new Set<string>();
+    const lista: { serie: string; gas: string; capacidad: string; fecha: any; seleccionado: boolean }[] = [];
+    this.listaIngresos.forEach((item: any) =>
+      this.cilindrosVisibles(item).forEach((c: any) => {
+        const serie = this.serieDe(c);
+        const clave = normalizarSerie(serie);
+        if (!serie || vistas.has(clave)) return;
+        vistas.add(clave);
+        lista.push({
+          serie,
+          gas: String(c.tipo_gas || c.tipoGas || ''),
+          capacidad: this.capacidadDe(c),
+          fecha: item.created_at,
+          seleccionado: false
+        });
+      })
+    );
+    this.bloques = lista;
+    this.filtroBloques = '';
+    this.filtrarBloques();
+    this.modalBloquesAbierto = true;
+  }
+
+  cerrarBloques() {
+    this.modalBloquesAbierto = false;
+  }
+
+  filtrarBloques(event?: any) {
+    if (event) this.filtroBloques = (event?.detail?.value || '').toString();
+    const t = this.filtroBloques.toLowerCase().trim();
+    this.bloquesFiltrados = !t
+      ? [...this.bloques]
+      : this.bloques.filter(b => b.serie.toLowerCase().includes(t) || b.gas.toLowerCase().includes(t));
+  }
+
+  get bloquesSeleccionados() {
+    return this.bloques.filter(b => b.seleccionado);
+  }
+
+  get todosFiltradosMarcados(): boolean {
+    return this.bloquesFiltrados.length > 0 && this.bloquesFiltrados.every(b => b.seleccionado);
+  }
+
+  alternarTodosBloques() {
+    const marcar = !this.todosFiltradosMarcados;
+    this.bloquesFiltrados.forEach(b => b.seleccionado = marcar);
+  }
+
+  /** Genera las etiquetas (propietario + capacidad + código de barras) de las series elegidas y las imprime juntas. */
+  async imprimirBloques() {
+    const series = this.bloquesSeleccionados.map(b => b.serie);
+    if (series.length === 0) return;
+
+    this.generandoBloques = true;
+    this.cdRef.detectChanges();
+    try {
+      const registrados = new Map<string, { serie: string; nombre: string; capacidad: string; ruc: string }>();
+      try {
+        const { data, error } = await this.supabaseService.supabase
+          .from('cilindros')
+          .select('numero_serie, tipo_gas, contenido, unidad_medida, clientes ( nombre_razon_social, num_documento )')
+          .in('numero_serie', this.variantesDeSerie(series));
+        if (error) {
+          console.error('Error al consultar propietarios de los cilindros:', error);
+        } else {
+          (data || []).forEach((fila: any) => {
+            const cli = Array.isArray(fila.clientes) ? fila.clientes[0] : fila.clientes;
+            registrados.set(normalizarSerie(fila.numero_serie), {
+              serie: String(fila.numero_serie).trim(),
+              nombre: (cli?.nombre_razon_social || '').toUpperCase(),
+              capacidad: this.textoCapacidad(fila),
+              ruc: String(cli?.num_documento || '').trim()
+            });
+          });
+
+          // Si el propietario es un proveedor, se muestra su nombre ACTUAL
+          const actuales = await this.nombresActualesPorRuc(this.supabaseService.supabase, Array.from(registrados.values()).map(r => r.ruc));
+          registrados.forEach(r => { const n = actuales.get(r.ruc); if (n) r.nombre = n; });
+        }
+      } catch (err) {
+        console.error('Error inesperado al consultar propietarios:', err);
+      }
+
+      const imagenes: string[] = [];
+      for (const serie of series) {
+        const reg = registrados.get(normalizarSerie(serie));
+        try {
+          imagenes.push(this.crearEtiqueta(reg?.serie || serie, reg?.nombre || '', reg?.capacidad || ''));
+        } catch (err) {
+          console.error('No se pudo generar el código de barras de la serie', serie, err);
+        }
+      }
+      if (imagenes.length) await this.imprimirEtiquetas(imagenes);
+    } finally {
+      this.generandoBloques = false;
+      this.cdRef.detectChanges();
+    }
   }
 
   // ===================== IMPRIMIR =====================
@@ -693,7 +845,7 @@ export class HistorialIngresosPage {
     if (series.length === 0) return;
 
     // 1) Propietario registrado en cada cilindro
-    const registrados = new Map<string, { serie: string; nombre: string; documento: string; capacidad: string }>();
+    const registrados = new Map<string, { serie: string; nombre: string; documento: string; capacidad: string; ruc: string }>();
     try {
       const { data, error } = await this.supabaseService.supabase
         .from('cilindros')
@@ -709,9 +861,14 @@ export class HistorialIngresosPage {
             serie: String(fila.numero_serie).trim(),
             nombre: (cli?.nombre_razon_social || '').toUpperCase(),
             documento: cli?.num_documento ? `${cli.tipo_documento || 'DOC'}: ${cli.num_documento}` : '',
-            capacidad: this.textoCapacidad(fila)
+            capacidad: this.textoCapacidad(fila),
+            ruc: String(cli?.num_documento || '').trim()
           });
         });
+
+        // Si el propietario es un proveedor, se muestra su nombre ACTUAL (no la copia guardada)
+        const actuales = await this.nombresActualesPorRuc(this.supabaseService.supabase, Array.from(registrados.values()).map(r => r.ruc));
+        registrados.forEach(r => { const n = actuales.get(r.ruc); if (n) r.nombre = n; });
       }
     } catch (err) {
       console.error('Error inesperado al consultar propietarios:', err);

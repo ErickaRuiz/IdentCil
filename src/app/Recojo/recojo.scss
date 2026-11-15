@@ -532,6 +532,10 @@ ion-item.custom-select {
 
   .historial-calendario {
     width: 100%;
+    max-width: 340px;
+    margin-left: 0;
+    margin-right: auto;
+    zoom: 0.9;               /* calendario un poco más pequeño */
     border-radius: 14px;
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
     margin-bottom: 12px;
@@ -659,4 +663,177 @@ ion-item.custom-select {
   tbody tr:nth-child(even) {
     background: #f8fafc;
   }
+}
+
+/* Recojo de cilindros de proveedor */
+.modo-recojo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 10px;
+
+  ion-button {
+    margin: 0;
+    font-weight: 700;
+    font-size: 0.75rem;
+  }
+}
+
+.tabla-recojos select,
+.tabla-recojos input[type='date'] {
+  min-height: 34px;
+  padding: 0 6px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  font-family: inherit;
+  color: #1e293b;
+}
+
+.total-proveedor {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  background: #ccfbf1;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #0f766e;
+}
+
+/* Tarjeta de cada cilindro en el recojo de proveedor */
+.fila-prov {
+  margin-top: 12px;
+  padding: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #0d9488;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+}
+
+.fila-prov-cab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  .fila-prov-serie {
+    font-size: 1.05rem;
+    color: #0f172a;
+  }
+
+  ion-button {
+    margin: 0 0 0 auto;
+  }
+}
+
+.fila-prov-meta {
+  margin: 4px 0 10px;
+  font-size: 0.85rem;
+  color: #475569;
+}
+
+.fila-prov-campos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.fila-prov-campo {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 140px;
+  gap: 4px;
+
+  span {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: #64748b;
+  }
+
+  select,
+  input[type='date'] {
+    min-height: 40px;
+    padding: 0 8px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    font-family: inherit;
+    color: #1e293b;
+  }
+}
+
+.fila-prov-ph {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.fila-prov-auto {
+  padding: 8px 10px;
+  background: #ccfbf1;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #0f766e;
+}
+
+/* Recojo de proveedor: pasos y botones fáciles de tocar */
+.paso-titulo {
+  margin: 16px 0 0;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #0f766e;
+}
+
+.fila-prov-meta.chica {
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+.fila-prov-pregunta {
+  display: block;
+  margin: 10px 0 6px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #334155;
+}
+
+.fila-prov-botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.opcion {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  background: #f1f5f9;
+  border: 2px solid #e2e8f0;
+  border-radius: 10px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-family: inherit;
+  color: #475569;
+
+  &.activa {
+    background: #0d9488;
+    border-color: #0d9488;
+    color: #ffffff;
+  }
+
+  &:disabled {
+    opacity: 0.55;
+  }
+}
+
+.opcion-ph {
+  width: 100%;
+  margin-top: 12px;
 }

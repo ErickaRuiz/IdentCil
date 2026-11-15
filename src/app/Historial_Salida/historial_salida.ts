@@ -14,8 +14,6 @@ import {
   IonRefresher,
   IonRefresherContent,
   IonSpinner,
-  IonCard,
-  IonCardContent,
   IonModal
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
@@ -30,11 +28,28 @@ import {
   createOutline,
   trashOutline,
   addCircleOutline,
-  checkmarkDoneOutline
+  checkmarkDoneOutline,
+  qrCodeOutline,
+  cameraOutline,
+  calendarOutline,
+  locationOutline,
+  businessOutline,
+  personOutline,
+  flaskOutline,
+  chevronForwardOutline,
+  readerOutline,
+  swapHorizontalOutline,
+  cashOutline,
+  hourglassOutline,
+  checkmarkCircleOutline,
+  alertCircleOutline
 } from 'ionicons/icons';
 
 import { SupabaseService } from '../services/supabase';
 import { normalizarSerie } from '../services/cilindro-estado';
+import { BarcodeScanner } from '@capacitor-mlkit/barcode-scanning';
+import { MENSAJE_ESCANER_DESCARGANDO, prepararEscanerQR } from '../services/escaner-qr';
+import { IdentificacionFotoService } from '../services/identificacion-foto';
 import { ExportadorArchivosService } from '../services/exportador-archivos';
 
 // Worker de pdf.js (se copia a src/assets/pdf.worker.min.js)
@@ -58,8 +73,6 @@ import { ExportadorArchivosService } from '../services/exportador-archivos';
     IonRefresher,
     IonRefresherContent,
     IonSpinner,
-    IonCard,
-    IonCardContent,
     IonModal
   ]
 })
@@ -79,6 +92,21 @@ export class HistorialSalidasPage {
   // id del registro de salida -> cilindros que se muestran en él (los que
   // todavía no se han recogido desde esta salida).
   visiblesPorId: Map<any, any[]> = new Map();
+
+  // --- Reporte rápido y filtros (Propiedad, fechas, serie por escáner/cámara) ---
+  busquedaSerie: string = '';
+  filtroPropiedad: 'TODOS' | 'CLIENTE' | 'ELECTRAMETAL' = 'TODOS';
+  fechaDesde: string = '';
+  fechaHasta: string = '';
+  // Sin filtros se cargan las 20 más recientes; con filtros se amplía para poder buscar atrás en el tiempo
+  limiteConsulta: number = 20;
+  private temporizadorFiltro: any = null;
+
+  // Reporte de asignaciones (cilindros de ELECTRAMETAL entregados a clientes) por tipo de gas
+  cargandoReporte: boolean = false;
+  reporte: { cliente: string; total: number; gases: { gas: string; cilindros: { serie: string; capacidad: string; fecha: string }[] }[] }[] = [];
+  reporteTotalesGas: { gas: string; total: number }[] = [];
+  reporteTotal: number = 0;
 
   // --- Vista previa del comprobante PDF ---
   modalPreviewAbierto: boolean = false;
@@ -107,9 +135,10 @@ export class HistorialSalidasPage {
     private toastCtrl: ToastController,
     private cdRef: ChangeDetectorRef,
     private router: Router,
-    private exportador: ExportadorArchivosService
+    private exportador: ExportadorArchivosService,
+    private identificacionFoto: IdentificacionFotoService
   ) {
-    addIcons({ downloadOutline, eyeOutline, arrowBackOutline, documentTextOutline, timeOutline, createOutline, trashOutline, addCircleOutline, checkmarkDoneOutline });
+    addIcons({ downloadOutline, eyeOutline, arrowBackOutline, documentTextOutline, timeOutline, createOutline, trashOutline, addCircleOutline, checkmarkDoneOutline, qrCodeOutline, cameraOutline, calendarOutline, locationOutline, businessOutline, personOutline, flaskOutline, chevronForwardOutline, readerOutline, swapHorizontalOutline, cashOutline, hourglassOutline, checkmarkCircleOutline, alertCircleOutline });
   }
 
   ionViewWillEnter() {
@@ -268,7 +297,7 @@ export class HistorialSalidasPage {
           )
         `)
         .order('created_at', { ascending: false })
-        .limit(20);
+        .limit(this.limiteConsulta);
 
       let { data, error } = await consultarSalidas(columnasPrestamoGarantia);
       if (error) {
@@ -299,6 +328,470 @@ export class HistorialSalidasPage {
   }
 
   // Quién se llevó el cilindro
+  // ===================== PROPIEDAD, FILTROS Y REPORTE =====================
+
+  /** De quién es el cilindro: se lee de lo guardado en la salida (Cliente / Electrametal / Proveedor). */
+  propiedadDe(cil: any): 'CLIENTE' | 'ELECTRAMETAL' | 'PROVEEDOR' | '' {
+    if (String(cil?.dueno_tipo || '').toUpperCase() === 'PROVEEDOR') return 'PROVEEDOR';
+    const p = String(cil?.propietario || '').toUpperCase();
+    if (p === 'ELECTRAMETAL' || p === 'CLIENTE') return p;
+    const tipo = String(cil?.tipo_despacho || '').toUpperCase();
+    if (tipo === 'ASIGNACION' || tipo === 'PROVEEDOR') return 'ELECTRAMETAL';
+    if (tipo === 'DEVOLUCION') return 'CLIENTE';
+    if (tipo === 'DEVOLUCION_PROVEEDOR') return 'PROVEEDOR';
+    return '';
+  }
+
+  /** Texto para mostrar: "Cliente", "Electrametal" o "Proveedor" ('' si el registro es antiguo y no lo guardó). */
+  etiquetaPropiedad(cil: any): string {
+    const p = this.propiedadDe(cil);
+    if (p === 'CLIENTE') return 'Cliente';
+    if (p === 'ELECTRAMETAL') return 'Electrametal';
+    if (p === 'PROVEEDOR') return 'Proveedor';
+    return '';
+  }
+
+  get hayFiltros(): boolean {
+    return !!(this.busquedaSerie.trim() || this.fechaDesde || this.fechaHasta || this.filtroPropiedad !== 'TODOS');
+  }
+
+  private fechaLocal(iso: any): string {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const dia = String(d.getDate()).padStart(2, '0');
+    return `${d.getFullYear()}-${m}-${dia}`;
+  }
+
+  /** Salidas que cumplen los filtros; sin filtros es la misma lista de siempre. */
+  get listaFiltrada(): any[] {
+    if (!this.hayFiltros) return this.listaSalidas;
+    const q = normalizarSerie(this.busquedaSerie);
+
+    return this.listaSalidas.filter((item: any) => {
+      const dia = this.fechaLocal(item?.created_at);
+      if (this.fechaDesde && dia < this.fechaDesde) return false;
+      if (this.fechaHasta && dia > this.fechaHasta) return false;
+
+      const cils = this.cilindrosVisibles(item);
+      if (this.filtroPropiedad !== 'TODOS' && !cils.some((c: any) => this.propiedadDe(c) === this.filtroPropiedad)) return false;
+      if (q && !cils.some((c: any) => normalizarSerie(c?.numero_serie).includes(q))) return false;
+      return true;
+    });
+  }
+
+  cambiarPropiedad(valor: 'TODOS' | 'CLIENTE' | 'ELECTRAMETAL') {
+    this.filtroPropiedad = valor;
+    this.onFiltroCambia(true);
+  }
+
+  onFiltroCambia(inmediato = false) {
+    clearTimeout(this.temporizadorFiltro);
+    const ejecutar = () => {
+      const limite = this.hayFiltros ? 500 : 20;
+      if (limite !== this.limiteConsulta) {
+        this.limiteConsulta = limite;
+        this.cargarHistorial();
+      }
+      if (this.filtroPropiedad === 'ELECTRAMETAL') this.generarReporte();
+      this.cdRef.detectChanges();
+    };
+    if (inmediato) ejecutar();
+    else this.temporizadorFiltro = setTimeout(ejecutar, 350);
+  }
+
+  limpiarFiltros() {
+    this.busquedaSerie = '';
+    this.filtroPropiedad = 'TODOS';
+    this.fechaDesde = '';
+    this.fechaHasta = '';
+    this.reporte = [];
+    this.reporteTotalesGas = [];
+    this.reporteTotal = 0;
+    this.onFiltroCambia(true);
+  }
+
+  /** Escanea el código de barras o QR y lo usa como búsqueda. */
+  async escanearBusqueda() {
+    try {
+      const status = await BarcodeScanner.requestPermissions();
+      if (!status.camera) {
+        this.mostrarToast('Permiso de cámara denegado.', 'warning');
+        return;
+      }
+      if (!(await prepararEscanerQR())) {
+        this.mostrarToast(MENSAJE_ESCANER_DESCARGANDO, 'warning');
+        return;
+      }
+      const { barcodes } = await BarcodeScanner.scan();
+      const codigo = barcodes?.[0]?.rawValue;
+      if (codigo) {
+        this.busquedaSerie = codigo;
+        this.onFiltroCambia(true);
+      }
+    } catch (err: any) {
+      this.mostrarToast('Error al escanear: ' + (err?.message || err), 'danger');
+    }
+  }
+
+  /** Fotografía el troquelado: la IA propone la serie y se usa como búsqueda. */
+  async fotoBusqueda() {
+    const resultado = await this.identificacionFoto.identificar();
+    if (!resultado) return;
+    this.busquedaSerie = resultado.serie;
+    this.onFiltroCambia(true);
+  }
+
+  /**
+   * Reporte de asignaciones: cilindros de ELECTRAMETAL entregados a cada cliente, por tipo de gas,
+   * dentro del rango de fechas. Lee la base completa del rango (no solo los pendientes de recojo).
+   */
+  async generarReporte() {
+    this.cargandoReporte = true;
+    this.cdRef.detectChanges();
+
+    try {
+      let consulta: any = this.supabaseService.supabase
+        .from('salida_cilindros')
+        .select('id, created_at, cliente_id, cilindros_egresados, clientes:cliente_id ( nombre_razon_social )')
+        .not('cliente_id', 'is', null)
+        .order('created_at', { ascending: false })
+        .limit(2000);
+
+      if (this.fechaDesde) consulta = consulta.gte('created_at', new Date(`${this.fechaDesde}T00:00:00`).toISOString());
+      if (this.fechaHasta) consulta = consulta.lte('created_at', new Date(`${this.fechaHasta}T23:59:59.999`).toISOString());
+
+      const { data, error } = await consulta;
+      if (error) {
+        console.error('Error al generar el reporte:', error);
+        this.mostrarToast('No se pudo generar el reporte: ' + error.message, 'danger');
+        this.reporte = [];
+        return;
+      }
+
+      const q = normalizarSerie(this.busquedaSerie);
+      const porCliente = new Map<string, Map<string, { serie: string; capacidad: string; fecha: string }[]>>();
+      const totalesGas = new Map<string, number>();
+      let total = 0;
+
+      for (const salida of (data || []) as any[]) {
+        const lista: any[] = Array.isArray(salida?.cilindros_egresados) ? salida.cilindros_egresados : [];
+        const cliente = String(salida?.clientes?.nombre_razon_social || 'CLIENTE NO REGISTRADO').toUpperCase();
+
+        for (const c of lista) {
+          if (this.propiedadDe(c) !== 'ELECTRAMETAL') continue;
+          if (q && !normalizarSerie(c?.numero_serie).includes(q)) continue;
+
+          const gas = String(c?.tipo_gas || 'SIN GAS').toUpperCase();
+          const gases = porCliente.get(cliente) || new Map();
+          const filas = gases.get(gas) || [];
+          filas.push({ serie: String(c?.numero_serie || ''), capacidad: this.obtenerCapacidadCilindro(c), fecha: salida.created_at });
+          gases.set(gas, filas);
+          porCliente.set(cliente, gases);
+
+          totalesGas.set(gas, (totalesGas.get(gas) || 0) + 1);
+          total++;
+        }
+      }
+
+      this.reporte = Array.from(porCliente.entries())
+        .map(([cliente, gases]) => {
+          const lista = Array.from(gases.entries()).map(([gas, cilindros]) => ({ gas, cilindros }));
+          return { cliente, total: lista.reduce((s, g) => s + g.cilindros.length, 0), gases: lista };
+        })
+        .sort((a, b) => a.cliente.localeCompare(b.cliente));
+      this.reporteTotalesGas = Array.from(totalesGas.entries()).map(([gas, t]) => ({ gas, total: t }));
+      this.reporteTotal = total;
+    } catch (err: any) {
+      console.error('Error inesperado en el reporte:', err);
+      this.reporte = [];
+    } finally {
+      this.cargandoReporte = false;
+      this.cdRef.detectChanges();
+    }
+  }
+
+  // ===================== FIRMA DIGITAL DEL CLIENTE =====================
+
+  /** Campos donde se guarda cada firma, dentro del primer cilindro. */
+  private camposFirma(quien: 'CLIENTE' | 'ENTREGA') {
+    return quien === 'ENTREGA'
+      ? { img: 'firma_entrega', fecha: 'firma_entrega_fecha' }
+      : { img: 'firma_cliente', fecha: 'firma_fecha' };
+  }
+
+  /** Imagen (data URL) de la firma guardada en la salida, o '' si aún no se firmó. */
+  firmaDe(item: any, quien: 'CLIENTE' | 'ENTREGA' = 'CLIENTE'): string {
+    const { img } = this.camposFirma(quien);
+    const lista: any[] = Array.isArray(item?.cilindros_egresados) ? item.cilindros_egresados : [];
+    return String(lista.find((c: any) => c?.[img])?.[img] || '');
+  }
+
+  firmaFechaDe(item: any, quien: 'CLIENTE' | 'ENTREGA' = 'CLIENTE'): Date | null {
+    const { fecha } = this.camposFirma(quien);
+    const lista: any[] = Array.isArray(item?.cilindros_egresados) ? item.cilindros_egresados : [];
+    const crudo = lista.find((c: any) => c?.[fecha])?.[fecha];
+    if (!crudo) return null;
+    const d = new Date(crudo);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  estaFirmado(item: any, quien: 'CLIENTE' | 'ENTREGA' = 'CLIENTE'): boolean {
+    return !!this.firmaDe(item, quien);
+  }
+
+  /** Las dos firmas del comprobante: quien entrega y el cliente. */
+  firmasCompletas(item: any): boolean {
+    return this.estaFirmado(item, 'ENTREGA') && this.estaFirmado(item, 'CLIENTE');
+  }
+
+  /** Texto de la etiqueta de la tarjeta. */
+  textoEstadoFirmas(item: any): string {
+    const e = this.estaFirmado(item, 'ENTREGA');
+    const c = this.estaFirmado(item, 'CLIENTE');
+    if (e && c) return 'Firmado: entrega y cliente';
+    if (!e && !c) return 'Pendiente: firma de entrega y del cliente';
+    return e ? 'Pendiente: firma del cliente' : 'Pendiente: firma de entrega';
+  }
+
+  // --- Firma del cliente en pantalla (misma lógica que el Recojo) ---
+  modalFirmaAbierta: boolean = false;
+  ordenPorFirmar: any = null;
+  hayFirma: boolean = false;
+  private canvasFirma: HTMLCanvasElement | null = null;
+  private dibujando: boolean = false;
+  private resolverFirma: ((firma: string | null) => void) | null = null;
+
+  pedirFirmaCliente(resumen: any): Promise<string | null> {
+    this.ordenPorFirmar = resumen;
+    this.hayFirma = false;
+    return new Promise(resolve => {
+      this.resolverFirma = resolve;
+      this.modalFirmaAbierta = true;
+      this.cdRef.detectChanges();
+    });
+  }
+
+  prepararCanvasFirma() {
+    this.canvasFirma = document.getElementById('canvasFirmaHistorial') as HTMLCanvasElement | null;
+    this.limpiarFirma();
+  }
+
+  limpiarFirma() {
+    const c = this.canvasFirma;
+    const ctx = c?.getContext('2d');
+    if (!c || !ctx) return;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    this.hayFirma = false;
+  }
+
+  private puntoDeFirma(ev: PointerEvent) {
+    const c = this.canvasFirma!;
+    const r = c.getBoundingClientRect();
+    return {
+      x: (ev.clientX - r.left) * (c.width / r.width),
+      y: (ev.clientY - r.top) * (c.height / r.height)
+    };
+  }
+
+  iniciarTrazo(ev: PointerEvent) {
+    const ctx = this.canvasFirma?.getContext('2d');
+    if (!this.canvasFirma || !ctx) return;
+    ev.preventDefault();
+    this.canvasFirma.setPointerCapture?.(ev.pointerId);
+
+    const p = this.puntoDeFirma(ev);
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x + 0.1, p.y + 0.1);
+    ctx.stroke();
+
+    this.dibujando = true;
+    this.hayFirma = true;
+  }
+
+  trazar(ev: PointerEvent) {
+    const ctx = this.canvasFirma?.getContext('2d');
+    if (!this.dibujando || !this.canvasFirma || !ctx) return;
+    ev.preventDefault();
+    const p = this.puntoDeFirma(ev);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  }
+
+  terminarTrazo() {
+    this.dibujando = false;
+  }
+
+  confirmarFirma() {
+    if (!this.canvasFirma || !this.hayFirma) return;
+    this.cerrarModalFirma(this.canvasFirma.toDataURL('image/png'));
+  }
+
+  /** Botón de la esquina: cierra la pantalla sin firmar. */
+  omitirFirma() {
+    this.cerrarModalFirma(null);
+  }
+
+  private cerrarModalFirma(firma: string | null) {
+    const resolver = this.resolverFirma;
+    this.resolverFirma = null;
+    this.modalFirmaAbierta = false;
+    this.dibujando = false;
+    this.cdRef.detectChanges();
+    resolver?.(firma);
+  }
+
+  alCerrarseModalFirma() {
+    if (this.resolverFirma) this.cerrarModalFirma(null);
+    this.modalFirmaAbierta = false;
+  }
+
+  /**
+   * Abre la pantalla de firma y guarda el resultado en la salida. Sirve para firmar una
+   * salida que se registró sin firma y también para volver a firmar una ya firmada.
+   * El PDF (ver / descargar / compartir / imprimir) ya sale con la firma.
+   */
+  async firmarSalida(item: any, quien: 'CLIENTE' | 'ENTREGA' = 'CLIENTE', event?: Event) {
+    event?.stopPropagation();
+    if (!item?.id) return;
+
+    const visibles = this.cilindrosVisibles(item);
+    const items = visibles.map((c: any) => ({ izq: `Serie ${c?.numero_serie || '-'}`, der: String(c?.tipo_gas || '') }));
+    const yaFirmado = this.estaFirmado(item, quien);
+
+    let datosPantalla: any;
+    if (quien === 'ENTREGA') {
+      const guardado = (Array.isArray(item.cilindros_egresados) ? item.cilindros_egresados : []).find((c: any) => c?.registrado_por)?.registrado_por;
+      datosPantalla = {
+        titulo: yaFirmado ? 'Volver a firmar (entrega)' : 'Firma de quien entrega',
+        intro: 'Quien entrega los cilindros firma en la pantalla.',
+        etiqueta: 'Entregado por',
+        nombre: guardado ? String(guardado) : await this.nombreUsuario(item.usuario_id)
+      };
+    } else {
+      datosPantalla = {
+        titulo: yaFirmado ? 'Volver a firmar (cliente)' : 'Firma del cliente',
+        intro: 'El cliente confirma la entrega de los cilindros firmando en la pantalla.',
+        etiqueta: item?.clientes ? 'Cliente' : (this.datoProveedor(item, 'destino_nombre') ? 'Proveedor' : 'Cliente'),
+        nombre: this.obtenerNombreEntidad(item)
+      };
+    }
+
+    const data = await this.pedirFirmaCliente({
+      ...datosPantalla,
+      textoSalir: 'Cancelar',
+      items,
+      total: `Total de cilindros: ${visibles.length}`
+    });
+    if (!data) return;
+
+    const { img, fecha } = this.camposFirma(quien);
+    const ahoraISO = new Date().toISOString();
+    // La firma vive solo en el primer cilindro: se quita de los demás por si había otra
+    const aplicar = (lista: any[]) => lista.map((c: any, i: number) => {
+      const copia: any = { ...(c || {}) };
+      delete copia[img];
+      delete copia[fecha];
+      return i === 0 ? { ...copia, [img]: String(data), [fecha]: ahoraISO } : copia;
+    });
+
+    try {
+      // Se lee el JSON original de la base (no el que se muestra en pantalla, que ya trae
+      // contenido/unidad actualizados) para modificar solo la firma.
+      const { data: fila, error: errLeer } = await this.supabaseService.supabase
+        .from('salida_cilindros')
+        .select('cilindros_egresados')
+        .eq('id', item.id)
+        .single();
+      if (errLeer) throw errLeer;
+
+      const originales: any[] = Array.isArray(fila?.cilindros_egresados) ? fila.cilindros_egresados : [];
+      if (originales.length === 0) throw new Error('El registro no tiene cilindros.');
+
+      const { error } = await this.supabaseService.supabase
+        .from('salida_cilindros')
+        .update({ cilindros_egresados: aplicar(originales) })
+        .eq('id', item.id);
+      if (error) throw error;
+
+      // Se refleja en pantalla sin recargar todo el historial
+      item.cilindros_egresados = aplicar(Array.isArray(item.cilindros_egresados) ? item.cilindros_egresados : []);
+
+      await this.mostrarToast(
+        this.firmasCompletas(item)
+          ? 'Firma guardada. El comprobante ya sale con las dos firmas.'
+          : 'Firma guardada. Falta la otra firma para completar el comprobante.',
+        'success'
+      );
+    } catch (err: any) {
+      console.error('Error al guardar la firma:', err);
+      await this.mostrarAlerta('Error', err?.message || 'No se pudo guardar la firma.');
+    } finally {
+      this.cdRef.detectChanges();
+    }
+  }
+
+  /**
+   * Elimina una firma (la de quien entrega o la del cliente) de la salida, previa confirmación.
+   * Después se puede volver a firmar desde el mismo panel.
+   */
+  async eliminarFirma(item: any, quien: 'CLIENTE' | 'ENTREGA', event?: Event) {
+    event?.stopPropagation();
+    if (!item?.id || !this.estaFirmado(item, quien)) return;
+
+    const nombre = quien === 'ENTREGA' ? 'de quien entrega' : 'del cliente';
+    const alerta = await this.alertController.create({
+      header: 'Eliminar firma',
+      message: `¿Seguro que deseas eliminar la firma ${nombre}? El comprobante saldrá sin esa firma hasta que se vuelva a firmar.`,
+      buttons: [
+        { text: 'Cancelar', role: 'cancel' },
+        { text: 'Eliminar', role: 'destructive', handler: () => this.quitarFirma(item, quien) }
+      ]
+    });
+    await alerta.present();
+  }
+
+  private async quitarFirma(item: any, quien: 'CLIENTE' | 'ENTREGA') {
+    const { img, fecha } = this.camposFirma(quien);
+    const sinFirma = (lista: any[]) => lista.map((c: any) => {
+      const copia: any = { ...(c || {}) };
+      delete copia[img];
+      delete copia[fecha];
+      return copia;
+    });
+
+    try {
+      // Se lee el JSON original de la base para tocar solo la firma
+      const { data: fila, error: errLeer } = await this.supabaseService.supabase
+        .from('salida_cilindros')
+        .select('cilindros_egresados')
+        .eq('id', item.id)
+        .single();
+      if (errLeer) throw errLeer;
+
+      const originales: any[] = Array.isArray(fila?.cilindros_egresados) ? fila.cilindros_egresados : [];
+      const { error } = await this.supabaseService.supabase
+        .from('salida_cilindros')
+        .update({ cilindros_egresados: sinFirma(originales) })
+        .eq('id', item.id);
+      if (error) throw error;
+
+      item.cilindros_egresados = sinFirma(Array.isArray(item.cilindros_egresados) ? item.cilindros_egresados : []);
+      await this.mostrarToast('Firma eliminada.', 'success');
+    } catch (err: any) {
+      console.error('Error al eliminar la firma:', err);
+      await this.mostrarAlerta('Error', err?.message || 'No se pudo eliminar la firma.');
+    } finally {
+      this.cdRef.detectChanges();
+    }
+  }
+
   // ===================== PRÉSTAMO =====================
 
   // Momento exacto en que vence el préstamo (null si la salida no tiene préstamo)
@@ -403,6 +896,22 @@ export class HistorialSalidasPage {
 
   obtenerDocumentoEntidad(item: any): string {
     return item?.clientes?.num_documento || this.datoProveedor(item, 'destino_documento') || '';
+  }
+
+  /**
+   * Tipo de documento a mostrar: "RUC" o "DNI". Se toma del registro del cliente;
+   * si no viene (o no es claro), se deduce por la longitud: 11 dígitos = RUC, 8 = DNI.
+   * Los proveedores siempre se identifican con RUC.
+   */
+  etiquetaDocumento(item: any): string {
+    const numero = String(this.obtenerDocumentoEntidad(item)).replace(/\D/g, '');
+    const tipo = String(item?.clientes?.tipo_documento || '').trim().toUpperCase();
+
+    if (tipo === 'RUC' || tipo === 'DNI') return tipo;
+    if (numero.length === 11) return 'RUC';
+    if (numero.length === 8) return 'DNI';
+    if (tipo) return tipo;
+    return item?.clientes ? 'Documento' : 'RUC';
   }
 
   // Dato del proveedor guardado dentro de los cilindros de la salida
@@ -625,14 +1134,14 @@ export class HistorialSalidasPage {
 
     const docProveedor = this.datoProveedor(item, 'destino_documento');
     const clienteDoc = item?.clientes
-      ? `${item.clientes.tipo_documento || 'DOC'}: ${item.clientes.num_documento || '-'}`
+      ? `${this.etiquetaDocumento(item)}: ${item.clientes.num_documento || '-'}`
       : (docProveedor ? `RUC: ${docProveedor}` : '-');
 
     fila('Registrado por', usuario);
     fila('Fecha de salida', fechaTxt);
     fila('Hora de salida', horaTxt);
     fila(item?.clientes || !this.datoProveedor(item, 'destino_nombre') ? 'Cliente / Empresa' : 'Proveedor', this.obtenerNombreEntidad(item));
-    fila('Documento', clienteDoc);
+    fila(item?.clientes ? this.etiquetaDocumento(item) : 'RUC', (clienteDoc.split(': ')[1] || '-'));
     fila('Dirección / Ubicación', this.obtenerDireccionEntidad(item) || 'No registrada');
     fila('Salió del almacén', this.obtenerNombreAlmacen(item));
     fila('Estado al despachar', estadoTxt);
@@ -725,6 +1234,16 @@ export class HistorialSalidasPage {
     doc.setLineWidth(0.3);
     doc.line(M + 6, y, M + 78, y);
     doc.line(ANCHO - M - 78, y, ANCHO - M - 6, y);
+
+    // Firmas digitales (si ya firmaron), encima de cada línea: quien entrega (izquierda) y cliente (derecha)
+    const firmaEnt = this.firmaDe(item, 'ENTREGA');
+    const firmaImg = this.firmaDe(item, 'CLIENTE');
+    try {
+      if (firmaEnt) doc.addImage(firmaEnt, 'PNG', M + 42 - 25, y - 21, 50, 20);
+      if (firmaImg) doc.addImage(firmaImg, 'PNG', ANCHO - M - 42 - 25, y - 21, 50, 20);
+    } catch (e) {
+      console.error('No se pudo incluir la firma en el PDF', e);
+    }
     y += 5;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
@@ -735,6 +1254,25 @@ export class HistorialSalidasPage {
     doc.setFontSize(8);
     doc.text(usuario, M + 42, y, { align: 'center' });
     doc.text('Nombre, DNI y firma', ANCHO - M - 42, y, { align: 'center' });
+    const fechaFirmaCli = this.firmaFechaDe(item, 'CLIENTE');
+    const fechaFirmaEnt = this.firmaFechaDe(item, 'ENTREGA');
+    if ((firmaImg && fechaFirmaCli) || (firmaEnt && fechaFirmaEnt)) {
+      y += 4;
+      doc.setFontSize(7);
+      const textoFirma = (d: Date) =>
+        `Firmado digitalmente el ${d.toLocaleDateString('es-PE')} ${d.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
+      if (firmaEnt && fechaFirmaEnt) doc.text(textoFirma(fechaFirmaEnt), M + 42, y, { align: 'center' });
+      if (firmaImg && fechaFirmaCli) doc.text(textoFirma(fechaFirmaCli), ANCHO - M - 42, y, { align: 'center' });
+    }
+
+    // --- Aviso final: los comprobantes son internos ---
+    asegurarEspacio(16);
+    y += 14;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(255, 0, 0);
+    doc.text('Documento sin valor tributario.', M, y);
+    doc.setTextColor(0, 0, 0);
 
     return { doc, numero };
   }

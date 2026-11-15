@@ -146,6 +146,8 @@ export class RegistroClienteComponent implements OnInit {
     if (valor.length > maxLen) {
       valor = valor.substring(0, maxLen);
     }
+    // Refleja en la caja lo ya recortado (si no, al pasar de la cantidad se seguían viendo los dígitos extra)
+    if (event?.target && event.target.value !== valor) event.target.value = valor;
     this.cliente.num_documento = valor;
   }
 
@@ -179,14 +181,11 @@ export class RegistroClienteComponent implements OnInit {
       return;
     }
 
-    // El medio elegido para las alertas necesita su dato de contacto
-    if (this.cliente.medio_alerta === 'WHATSAPP' && !this.cliente.telefono.trim()) {
-      this.mostrarToast('Ingresa el teléfono para enviar las alertas por WhatsApp', 'warning');
-      return;
-    }
-
-    if (this.cliente.medio_alerta === 'CORREO' && !/^\S+@\S+\.\S+$/.test(this.cliente.email.trim())) {
-      this.mostrarToast('Ingresa un correo válido para enviar las alertas por Gmail', 'warning');
+    // Teléfono, correo y dirección son opcionales: hay clientes que no los tienen.
+    // Solo si se escribió un correo, debe tener formato válido.
+    const correo = this.cliente.email.trim();
+    if (correo && !/^\S+@\S+\.\S+$/.test(correo)) {
+      this.mostrarToast('El correo no tiene un formato válido', 'warning');
       return;
     }
 

@@ -30,8 +30,7 @@ import {
   arrowUpCircleOutline,
   businessOutline,
   locationOutline,
-  chevronForwardOutline
-} from 'ionicons/icons';
+  chevronForwardOutline, barcodeOutline, documentTextOutline, createOutline, trashOutline, printOutline } from 'ionicons/icons';
 
 type TipoEvento = 'REGISTRO' | 'INGRESO' | 'SALIDA' | 'RECOJO';
 
@@ -118,21 +117,7 @@ export class HistorialDeCilindroPage implements OnInit {
     private cdRef: ChangeDetectorRef,
     private navCtrl: NavController
   ) {
-    addIcons({
-      downloadOutline,
-      peopleOutline,
-      arrowBackOutline,
-      searchOutline,
-      flaskOutline,
-      timeOutline,
-      addCircleOutline,
-      arrowDownCircleOutline,
-      exitOutline,
-      arrowUpCircleOutline,
-      businessOutline,
-      locationOutline,
-      chevronForwardOutline
-    });
+    addIcons({arrowBackOutline,barcodeOutline,documentTextOutline,searchOutline,createOutline,trashOutline,printOutline,downloadOutline,peopleOutline,flaskOutline,timeOutline,addCircleOutline,arrowDownCircleOutline,exitOutline,arrowUpCircleOutline,businessOutline,locationOutline,chevronForwardOutline});
   }
 
   ngOnInit() {

@@ -51,13 +51,21 @@ import {
 
 // De quién es el cilindro y cómo se llama el despacho según eso
 type Propietario = 'ELECTRAMETAL' | 'CLIENTE';
-type TipoDespacho = 'ASIGNACION' | 'DEVOLUCION' | 'PROVEEDOR';
+// PROVEEDOR = envío de cilindros (de ELECTRAMETAL) al proveedor para llenado; DEVOLUCION_PROVEEDOR = cilindros del proveedor que se le devuelven
+type TipoDespacho = 'ASIGNACION' | 'DEVOLUCION' | 'PROVEEDOR' | 'DEVOLUCION_PROVEEDOR';
 
 const ESTADOS_DESPACHO: { valor: string; etiqueta: string }[] = [
   { valor: 'LLENO', etiqueta: 'LLENO' },
   { valor: 'VACIO', etiqueta: 'VACIO' },
   { valor: 'P.H.', etiqueta: 'Prueba Hidrostática (P.H.)' },
   { valor: 'CAMBIO_VALVULA', etiqueta: 'Cambio de Válvula' }
+];
+
+// Motivos al devolver cilindros que son del proveedor ('OTROS' pide una descripción manual)
+const MOTIVOS_DEVOLUCION: { valor: string; etiqueta: string }[] = [
+  { valor: 'DEVOLUCION', etiqueta: 'Devolución' },
+  { valor: 'FUGA', etiqueta: 'Devolución por fuga' },
+  { valor: 'OTROS', etiqueta: 'Otros' }
 ];
 
 @Component({
@@ -134,6 +142,18 @@ export class SalidaPage implements OnInit {
 
   cilindroEncontrado: any = null;
 
+  // Código de producto del cilindro buscado (tabla productos_codigos: mismo gas y capacidad)
+  productoActual: { codigo: string; descripcion: string } | null = null;
+
+  // Envío a proveedor (cilindros de ELECTRAMETAL): el estado es VACÍO automático para llenado;
+  // opcionalmente también va para prueba hidrostática y/o cambio de válvula
+  condicionesEnvio = { ph: false, valvula: false };
+
+  // Devolución al proveedor (cilindros del proveedor): motivo obligatorio; 'OTROS' exige descripción manual
+  readonly motivosDevolucion = MOTIVOS_DEVOLUCION;
+  motivoDevolucion: string = '';
+  motivoDetalle: string = '';
+
   // Modal buscador de cliente/empresa
   modalAbierto: boolean = false;
   entidadesFiltradas: any[] = [];
@@ -161,6 +181,8 @@ export class SalidaPage implements OnInit {
   conGarantia = false;
   // Hay que elegir "Sin garantía" o "Con garantía"; null = todavía no eligió
   decisionGarantia: 'SI' | 'NO' | null = null;
+  /** El préstamo es obligatorio: hay que tocar Sin préstamo, Por horas o Por días antes de registrar. */
+  prestamoDecidido = false;
   garantiaMonto: number | null = null;
   garantiaMoneda: 'PEN' | 'USD' = 'PEN';
   garantiaNota: string = '';
@@ -181,6 +203,13 @@ export class SalidaPage implements OnInit {
   private seriesOriginalesEdicion: Set<string> = new Set();
   // Nombre de quien registró originalmente la salida que se edita
   private registradoPorOriginal: string = '';
+  // Firma digital del cliente (imagen PNG en data URL) y cuándo firmó. Se guarda dentro del JSONB
+  // de cilindros_egresados (en el primer cilindro), igual que registrado_por: no requiere migración.
+  private firmaCliente: string = '';
+  private firmaFecha: string = '';
+  // Firma de quien entrega (el usuario que registra el despacho)
+  private firmaEntrega: string = '';
+  private firmaEntregaFecha: string = '';
   // Almacén de origen original de cada serie de la salida que se edita
   private origenOriginalPorSerie: Map<string, { almacenId: number | null; nombre: string }> = new Map();
 
@@ -264,6 +293,7 @@ export class SalidaPage implements OnInit {
       this.montoTotal = data.garantia_total !== null && data.garantia_total !== undefined ? Number(data.garantia_total) : null;
       this.garantiaEstadoActual = data.garantia_estado || null;
       this.decisionGarantia = this.conGarantia ? 'SI' : (this.modoPrestamo !== 'NINGUNO' ? 'NO' : null);
+      this.prestamoDecidido = true;
       this.recalcularPrestamo();
 
       const nombreDestinoAlmacen = this.obtenerNombreAlmacenDestino();
@@ -273,6 +303,16 @@ export class SalidaPage implements OnInit {
       const cilindros = Array.isArray(data.cilindros_egresados) ? data.cilindros_egresados : [];
       this.origenOriginalPorSerie = new Map();
       this.registradoPorOriginal = String(cilindros.find((c: any) => c?.registrado_por)?.registrado_por || '');
+      // Al editar se conserva la firma que ya tenía la salida (si la tenía)
+      this.firmaCliente = String(cilindros.find((c: any) => c?.firma_cliente)?.firma_cliente || '');
+      this.firmaFecha = String(cilindros.find((c: any) => c?.firma_fecha)?.firma_fecha || '');
+      this.firmaEntrega = String(cilindros.find((c: any) => c?.firma_entrega)?.firma_entrega || '');
+      this.firmaEntregaFecha = String(cilindros.find((c: any) => c?.firma_entrega_fecha)?.firma_entrega_fecha || '');
+      const primero: any = cilindros[0] || {};
+      const condEnvio: string[] = Array.isArray(primero.condiciones_envio) ? primero.condiciones_envio : [];
+      this.condicionesEnvio = { ph: condEnvio.includes('P.H.'), valvula: condEnvio.includes('CAMBIO_VALVULA') };
+      this.motivoDevolucion = primero.motivo_devolucion || '';
+      this.motivoDetalle = primero.motivo_detalle || '';
 
       // De quién es cada cilindro: lo guardado con el despacho o, si es un registro antiguo, el dueño actual
       const propietarios = await this.resolverPropietarios(
@@ -309,7 +349,9 @@ export class SalidaPage implements OnInit {
             fechaSalida,
             metodoIdentificacion: c.metodo_identificacion || 'manual',
             ia: c.ia || null,
-            propietario: c.propietario || propietarios.get(normalizarSerie(numeroSerie)) || null
+            propietario: c.propietario || propietarios.get(normalizarSerie(numeroSerie)) || null,
+            duenoTipo: c.dueno_tipo || null,
+            codigoProducto: c.codigo_producto || ''
           };
         })
         .filter((c: any) => c.numeroSerie);
@@ -429,6 +471,15 @@ export class SalidaPage implements OnInit {
   elegirTipoDestino(tipo: 'CLIENTE' | 'PROVEEDOR') {
     if (this.tipoDestino === tipo) return;
     this.tipoDestino = tipo;
+    // El préstamo y la garantía son solo para clientes: al pasar a proveedor se limpian
+    if (tipo === 'PROVEEDOR') {
+      this.modoPrestamo = 'NINGUNO';
+      this.cantidadPrestamo = null;
+      this.recalcularPrestamo();
+      this.elegirGarantia(false);
+      this.decisionGarantia = null;
+      this.prestamoDecidido = false;
+    }
     this.entidadesFiltradas = [...this.listaActiva];
     this.ajustarEstado();
     this.cdRef.detectChanges();
@@ -524,22 +575,6 @@ export class SalidaPage implements OnInit {
     return !!nombreOrigen && !!nombreCandidato && nombreOrigen === nombreCandidato;
   }
 
-  // Se dispara al elegir el Almacén Destino. Si coincide con el almacén de
-  // origen ya registrado para el cilindro encontrado, no tiene sentido
-  // "transferirlo" al mismo lugar donde ya está: se avisa y se limpia la
-  // selección para forzar a elegir un almacén distinto.
-  async onAlmacenDestinoChange() {
-    if (this.almacenDestinoId && this.almacenId && this.almacenDestinoId === this.almacenId) {
-      const nombreAlmacen = this.mapaAlmacenes[this.almacenId] || 'ese almacén';
-      await this.mostrarAlerta(
-        'Mismo almacén',
-        `El cilindro ya está registrado en ${nombreAlmacen}. Selecciona un almacén de destino distinto.`
-      );
-      this.almacenDestinoId = null;
-      this.cdRef.detectChanges();
-    }
-  }
-
   /**
    * Dirección del cliente / empresa elegido como destino, tal como está en su
    * registro de clientes. Devuelve '' si no hay destinatario o no tiene dirección.
@@ -616,38 +651,52 @@ export class SalidaPage implements OnInit {
    *  - a un cliente, cilindro del cliente      -> DEVOLUCION
    *  - a un proveedor                          -> PROVEEDOR
    */
-  private tipoDespachoDe(propietario: Propietario | null | undefined): TipoDespacho | null {
+  private tipoDespachoDe(propietario: Propietario | null | undefined, duenoTipo?: string | null): TipoDespacho | null {
     if (!propietario) return null;
-    if (this.tipoDestino === 'PROVEEDOR') return 'PROVEEDOR';
+    if (this.tipoDestino === 'PROVEEDOR') return duenoTipo === 'PROVEEDOR' ? 'DEVOLUCION_PROVEEDOR' : 'PROVEEDOR';
     return propietario === 'ELECTRAMETAL' ? 'ASIGNACION' : 'DEVOLUCION';
   }
 
   get tipoDespachoActual(): TipoDespacho | null {
-    return this.tipoDespachoDe(this.propietarioCilindroActual);
+    return this.tipoDespachoDe(this.propietarioCilindroActual, this.duenoResuelto?.tipo);
   }
 
   /** Tipo de despacho en curso: el de la lista si ya hay cilindros; si no, el del cilindro buscado. */
   get tipoDespachoActivo(): TipoDespacho | null {
-    if (this.listaCilindros.length > 0) return this.tipoDespachoDe(this.listaCilindros[0].propietario);
+    if (this.listaCilindros.length > 0) return this.tipoDespachoDe(this.listaCilindros[0].propietario, this.listaCilindros[0].duenoTipo);
     return this.tipoDespachoActual;
   }
 
-  /** El préstamo (y la garantía) solo existen para cilindros de ELECTRAMETAL enviados a un cliente. */
+  /** El préstamo (y la garantía) solo existen para cilindros de ELECTRAMETAL enviados a un cliente (Asignación).
+   *  Antes de identificar el cilindro y con destino Cliente se muestra para ir preparándolo. */
   get mostrarPrestamo(): boolean {
-    return this.tipoDespachoActivo === 'ASIGNACION';
+    if (this.tipoDestino !== 'CLIENTE') return false;
+    const tipo = this.tipoDespachoActivo;
+    return tipo === 'ASIGNACION' || tipo === null;
   }
 
   /** Estados que se pueden elegir: en Asignación solo LLENO (no se asignan ni prestan vacíos). */
   get opcionesEstado(): { valor: string; etiqueta: string }[] {
-    return this.tipoDespachoActivo === 'ASIGNACION' ? [ESTADOS_DESPACHO[0]] : ESTADOS_DESPACHO;
+    const tipo = this.tipoDespachoActivo;
+    if (tipo === 'ASIGNACION') return [ESTADOS_DESPACHO[0]];
+    // Envío o devolución a proveedor: el cilindro sale VACÍO (se fija solo, sin elegirlo)
+    if (tipo === 'PROVEEDOR' || tipo === 'DEVOLUCION_PROVEEDOR') return [ESTADOS_DESPACHO[1]];
+    return ESTADOS_DESPACHO;
   }
 
-  etiquetaDespacho(propietario: Propietario | null | undefined): string {
-    const tipo = this.tipoDespachoDe(propietario);
+  etiquetaDespacho(item: any): string {
+    const tipo = this.tipoDespachoDe(item?.propietario, item?.duenoTipo);
     if (tipo === 'ASIGNACION') return 'ASIGNACIÓN';
     if (tipo === 'DEVOLUCION') return 'DEVOLUCIÓN';
+    if (tipo === 'PROVEEDOR') return 'ENVÍO A PROVEEDOR';
+    if (tipo === 'DEVOLUCION_PROVEEDOR') return 'DEVOLUCIÓN A PROVEEDOR';
     return '';
   }
+
+  get esEnvioProveedor(): boolean { return this.tipoDespachoActivo === 'PROVEEDOR'; }
+  get esDevolucionProveedor(): boolean { return this.tipoDespachoActivo === 'DEVOLUCION_PROVEEDOR'; }
+  /** En envío / devolución a proveedor el estado es VACÍO y no se elige. */
+  get estadoAutomatico(): boolean { return this.esEnvioProveedor || this.esDevolucionProveedor; }
 
   /** Si solo hay una opción de estado se elige sola; si el estado elegido ya no vale, se vacía. */
   private ajustarEstado() {
@@ -743,6 +792,30 @@ export class SalidaPage implements OnInit {
     return cli?.num_documento ? `${cli.tipo_documento || 'DOC'}: ${cli.num_documento}` : '';
   }
 
+  /** Busca en productos_codigos el código que corresponde al gas y la capacidad del cilindro (null si no hay). */
+  private async resolverCodigoProducto(cil: any): Promise<{ codigo: string; descripcion: string } | null> {
+    try {
+      const gas = String(cil?.tipo_gas || '').trim().toUpperCase();
+      const contenido = cil?.contenido;
+      if (!gas || contenido === null || contenido === undefined || contenido === '') return null;
+
+      let q = this.supabaseService.supabase
+        .from('productos_codigos')
+        .select('codigo, descripcion')
+        .eq('activo', true)
+        .eq('tipo_gas', gas)
+        .eq('contenido', contenido);
+      const unidad = String(cil?.unidad_medida || '').trim();
+      if (unidad && gas !== 'ACETILENO') q = q.eq('unidad_medida', unidad);
+
+      const { data, error } = await q.limit(1);
+      if (error || !data || data.length === 0) return null;
+      return { codigo: String(data[0].codigo || ''), descripcion: String(data[0].descripcion || '') };
+    } catch {
+      return null; // si la tabla aún no existe, el despacho sigue funcionando
+    }
+  }
+
   async buscarCilindroPorSerie() {
     if (!this.serieActual) return;
 
@@ -807,6 +880,7 @@ export class SalidaPage implements OnInit {
     this.duenoResuelto = await this.resolverDueno(data);
 
     this.cilindroEncontrado = data;
+    this.productoActual = await this.resolverCodigoProducto(data);
     this.fechaSalidaActual = new Date();
     this.ajustarEstado();
 
@@ -888,11 +962,11 @@ export class SalidaPage implements OnInit {
 
     // En un mismo despacho a un cliente no se mezclan cilindros de ELECTRAMETAL (Asignación / Préstamo)
     // con cilindros del cliente (Devolución): cada uno tiene reglas distintas.
-    if (this.tipoDestino === 'CLIENTE' && this.listaCilindros.length > 0
-      && this.listaCilindros[0].propietario !== propietario) {
+    if (this.listaCilindros.length > 0
+      && this.tipoDespachoDe(this.listaCilindros[0].propietario, this.listaCilindros[0].duenoTipo) !== this.tipoDespachoDe(propietario, this.duenoResuelto?.tipo)) {
       this.mostrarAlerta(
         'No se pueden mezclar',
-        'Un mismo despacho no puede llevar cilindros de ELECTRAMETAL (Asignación / Préstamo) junto con cilindros del cliente (Devolución). Regístralos en despachos separados.'
+        'En un mismo despacho no se pueden mezclar cilindros con condiciones distintas (Asignación, Devolución, envío a proveedor o devolución a proveedor). Regístralos en despachos separados.'
       );
       return;
     }
@@ -917,18 +991,6 @@ export class SalidaPage implements OnInit {
       }
     }
 
-    // Si el destino elegido es el mismo almacén donde este cilindro ya está
-    // registrado (origen), no se permite agregarlo: no tiene sentido
-    // "transferirlo" al mismo lugar donde ya está.
-    if (this.almacenDestinoId && this.almacenId && this.almacenDestinoId === this.almacenId) {
-      const nombreAlmacen = this.mapaAlmacenes[this.almacenId] || 'ese almacén';
-      this.mostrarAlerta(
-        'Mismo almacén',
-        `El cilindro ${this.cilindroEncontrado.numero_serie} ya está en ${nombreAlmacen}. Selecciona un almacén de destino distinto antes de agregarlo.`
-      );
-      return;
-    }
-
     this.listaCilindros.push({
       numeroSerie: this.cilindroEncontrado.numero_serie,
       tipoGas: this.cilindroEncontrado.tipo_gas,
@@ -940,6 +1002,7 @@ export class SalidaPage implements OnInit {
       // salida se agregan cilindros que venían de almacenes distintos.
       origenAlmacenId: this.almacenId,
       origenNombre: this.origenActualNombre,
+      codigoProducto: this.productoActual?.codigo || '',
       // Destino al que va este cilindro, congelado en el momento de agregarlo
       destinoAlmacenId: this.almacenDestinoId,
       destinoAlmacenNombre: this.obtenerNombreAlmacenDestino(),
@@ -949,10 +1012,13 @@ export class SalidaPage implements OnInit {
       metodoIdentificacion: this.metodoIdentificacion,
       ia: this.trazaIAActual,
       // De quién es el cilindro (de ahí sale si es Asignación o Devolución)
-      propietario
+      propietario,
+      // Dueño real: ELECTRAMETAL, CLIENTE o PROVEEDOR (los del proveedor solo se devuelven)
+      duenoTipo: this.duenoResuelto?.tipo || null
     });
 
     this.cilindroEncontrado = null;
+    this.productoActual = null;
     this.duenoResuelto = null;
     this.serieActual = '';
     this.metodoIdentificacion = 'manual';
@@ -1066,15 +1132,28 @@ export class SalidaPage implements OnInit {
       return;
     }
 
-    if (this.tipoDestino === 'CLIENTE' && new Set(this.listaCilindros.map(i => i.propietario)).size > 1) {
+    if (new Set(this.listaCilindros.map(i => this.tipoDespachoDe(i.propietario, i.duenoTipo))).size > 1) {
       await this.mostrarAlerta(
         'No se pueden mezclar',
-        'Un mismo despacho no puede llevar cilindros de ELECTRAMETAL (Asignación / Préstamo) junto con cilindros del cliente (Devolución). Regístralos en despachos separados.'
+        'En un mismo despacho no se pueden mezclar cilindros con condiciones distintas (Asignación, Devolución, envío a proveedor o devolución a proveedor). Regístralos en despachos separados.'
       );
       return;
     }
 
+    // Devolución a proveedor: el motivo es obligatorio y, si es "Otros", hay que describirlo
+    if (this.esDevolucionProveedor) {
+      if (!this.motivoDevolucion) {
+        await this.mostrarAlerta('Motivo de devolución', 'Elige si es Devolución, Devolución por fuga u Otros. Sin eso no se puede registrar el despacho.');
+        return;
+      }
+      if (this.motivoDevolucion === 'OTROS' && !(this.motivoDetalle || '').trim()) {
+        await this.mostrarAlerta('Descripción', 'Con "Otros" tienes que escribir la descripción del motivo.');
+        return;
+      }
+    }
+
     const esAsignacion = this.tipoDespachoActivo === 'ASIGNACION';
+    const aplicaPrestamo = esAsignacion;
 
     // El estado al despachar es obligatorio; en Asignación solo puede ser LLENO
     if (!this.estado) {
@@ -1089,18 +1168,20 @@ export class SalidaPage implements OnInit {
       return;
     }
 
-    // Asignación (cilindros de ELECTRAMETAL): el préstamo y la garantía se eligen sí o sí
-    if (esAsignacion && this.modoPrestamo === 'NINGUNO') {
-      await this.mostrarAlerta('Préstamo', 'Elige si el préstamo es por horas o por días. Sin eso no se puede registrar el despacho.');
+    // Asignación (cilindros de ELECTRAMETAL): préstamo y garantía son opcionales: "Sin préstamo" y sin garantía son válidos
+
+    // Obligatorio: elegir Sin préstamo / Por horas / Por días y, si hay préstamo, Sin garantía o Con garantía
+    if (aplicaPrestamo && !this.prestamoDecidido) {
+      await this.mostrarAlerta('Falta el préstamo', 'Elija Sin préstamo, Por horas o Por días. Sin eso no se puede registrar el despacho.');
       return;
     }
-    if (esAsignacion && this.decisionGarantia === null) {
-      await this.mostrarAlerta('Garantía', 'Elige si el préstamo es con garantía o sin garantía. Sin eso no se puede registrar el despacho.');
+    if (aplicaPrestamo && this.modoPrestamo !== 'NINGUNO' && this.decisionGarantia === null) {
+      await this.mostrarAlerta('Falta la garantía', 'Elija Sin garantía o Agregar garantía. Sin eso no se puede registrar el despacho.');
       return;
     }
 
     // Préstamo: la cantidad de horas o de días debe ser un entero válido
-    if (esAsignacion && this.modoPrestamo !== 'NINGUNO') {
+    if (aplicaPrestamo && this.modoPrestamo !== 'NINGUNO') {
       const maximo = this.modoPrestamo === 'HORAS' ? 720 : 365;
       const q = this.cantidadPrestamo;
       if (q === null || !Number.isInteger(q) || q < 1 || q > maximo) {
@@ -1113,7 +1194,7 @@ export class SalidaPage implements OnInit {
     }
 
     // Garantía: si es "con garantía" debe tener un monto válido
-    if (esAsignacion && this.conGarantia) {
+    if (aplicaPrestamo && this.conGarantia) {
       const m = this.garantiaMonto;
       if (m === null || !isFinite(m) || m <= 0 || m > 1000000) {
         await this.mostrarAlerta('Garantía', 'Indica el monto que dejan a cuenta (mayor a 0), o elige "Sin garantía".');
@@ -1182,6 +1263,17 @@ export class SalidaPage implements OnInit {
     const nombreDestino = String(entDestino?.razon_social || entDestino?.nombre_razon_social || entDestino?.nombres || entDestino?.nombre || '').toUpperCase();
     const documentoDestino = String(entDestino?.ruc || entDestino?.dni || entDestino?.num_documento || entDestino?.numero_documento || '');
 
+    // Resumen que verá el cliente en la pantalla de firma (se arma ahora porque luego se limpia el formulario)
+    const resumenFirma = {
+      etiqueta: this.tipoDestino === 'CLIENTE' ? 'Cliente' : 'Proveedor',
+      nombre: nombreDestino || destinoTexto || '',
+      items: this.listaCilindros.map((i: any) => ({
+        izq: `Serie ${i.numeroSerie || i.numero_serie || '-'}`,
+        der: String(i.tipoGas || i.tipo_gas || '')
+      })),
+      total: `Total de cilindros: ${this.listaCilindros.length}`
+    };
+
     this.cargando = true;
     this.cdRef.detectChanges();
 
@@ -1197,7 +1289,10 @@ export class SalidaPage implements OnInit {
       // no tenía guardado quién la registró, se guarda el usuario con sesión iniciada
       const nombreUsuario: string = this.modoEdicion ? (this.registradoPorOriginal || nombreSesion) : nombreSesion;
 
-      const cilindrosPayload = this.listaCilindros.map(item => ({
+      const cilindrosPayload = this.listaCilindros.map((item, indice) => ({
+        // La firma del cliente se guarda una sola vez (en el primer cilindro) para no repetir la imagen
+        ...(indice === 0 && this.firmaCliente ? { firma_cliente: this.firmaCliente, firma_fecha: this.firmaFecha || new Date().toISOString() } : {}),
+        ...(indice === 0 && this.firmaEntrega ? { firma_entrega: this.firmaEntrega, firma_entrega_fecha: this.firmaEntregaFecha || new Date().toISOString() } : {}),
         numero_serie: item.numeroSerie || item.numero_serie || '',
         tipo_gas: item.tipoGas || item.tipo_gas || '',
         capacidad: item.capacidad || item.litros || item.contenido || '',
@@ -1209,7 +1304,18 @@ export class SalidaPage implements OnInit {
         destino_tipo: this.tipoDestino,
         // Dueño del cilindro y condición del despacho (ASIGNACION / DEVOLUCION / PROVEEDOR), dentro del JSONB
         propietario: item.propietario,
-        tipo_despacho: this.tipoDespachoDe(item.propietario),
+        tipo_despacho: this.tipoDespachoDe(item.propietario, item.duenoTipo),
+        dueno_tipo: item.duenoTipo || null,
+        codigo_producto: item.codigoProducto || '',
+        // Envío a proveedor: siempre llenado (sale VACÍO); además P.H. y/o cambio de válvula si se marcaron
+        ...(this.esEnvioProveedor ? {
+          condiciones_envio: ['LLENADO', ...(this.condicionesEnvio.ph ? ['P.H.'] : []), ...(this.condicionesEnvio.valvula ? ['CAMBIO_VALVULA'] : [])]
+        } : {}),
+        // Devolución a proveedor: motivo (y descripción manual si es "Otros")
+        ...(this.esDevolucionProveedor ? {
+          motivo_devolucion: this.motivoDevolucion,
+          motivo_detalle: this.motivoDevolucion === 'OTROS' ? (this.motivoDetalle || '').trim() : ''
+        } : {}),
         destino_nombre: nombreDestino,
         destino_documento: documentoDestino,
         ...(this.tipoDestino === 'PROVEEDOR' ? { destino_proveedor_id: this.proveedorSeleccionadoId } : {}),
@@ -1223,9 +1329,9 @@ export class SalidaPage implements OnInit {
         this.ahoraFormulario = new Date();
         this.recalcularPrestamo();
       }
-      // El préstamo y la garantía solo valen para Asignación; en Devolución o envío a proveedor se guardan vacíos
-      const venc = esAsignacion ? this.vencimiento : null;
-      const conGar = esAsignacion && this.conGarantia;
+      // El préstamo y la garantía solo valen en Asignación; en Devolución o envío a proveedor se guardan vacíos
+      const venc = aplicaPrestamo ? this.vencimiento : null;
+      const conGar = aplicaPrestamo && this.conGarantia;
       const vencISO = venc ? venc.toISOString() : null;
       const conservarAvisos = this.modoEdicion && !!this.avisosGuardados && this.vencimientoGuardadoISO === vencISO;
       const avisosBase = venc
@@ -1288,18 +1394,36 @@ export class SalidaPage implements OnInit {
         await this.mostrarAlerta('¡Éxito!', 'El despacho se ha actualizado correctamente.');
         this.modoEdicion = false;
         this.salidaEditandoId = null;
+        this.firmaCliente = '';
+        this.firmaFecha = '';
+        this.firmaEntrega = '';
+        this.firmaEntregaFecha = '';
         this.seriesOriginalesEdicion = new Set();
         this.origenOriginalPorSerie = new Map();
         this.navCtrl.back();
       } else {
-        const { error } = await this.supabaseService.supabase
+        const { data: creada, error } = await this.supabaseService.supabase
           .from('salida_cilindros')
-          .insert([datosSalida]);
+          .insert([datosSalida])
+          .select('id')
+          .single();
 
         if (error) throw error;
 
-        await this.mostrarAlerta('¡Éxito!', 'El despacho de cilindros se ha registrado correctamente.');
         this.limpiarFormulario();
+
+        // El cliente firma en la pantalla para validar la entrega (igual que en el Recojo).
+        // Si no firma, el despacho queda registrado y se puede firmar después desde el Historial.
+        const firmas = await this.pedirYGuardarFirma(creada?.id, cilindrosPayload, resumenFirma, nombreUsuario);
+
+        await this.mostrarAlerta(
+          '¡Éxito!',
+          firmas === 2
+            ? 'El despacho se registró y quedó firmado por quien entrega y por el cliente.'
+            : firmas === 1
+              ? 'El despacho se registró con una sola firma. Puedes completar la otra desde el Historial de Despachos.'
+              : 'El despacho se registró sin firmas. Puedes firmarlo después desde el Historial de Despachos.'
+        );
       }
 
     } catch (err: any) {
@@ -1315,12 +1439,179 @@ export class SalidaPage implements OnInit {
     }
   }
 
+  // ===================== FIRMA DEL CLIENTE =====================
+
+  // --- Firma del cliente en pantalla (misma lógica que el Recojo) ---
+  modalFirmaAbierta: boolean = false;
+  ordenPorFirmar: any = null;
+  hayFirma: boolean = false;
+  private canvasFirma: HTMLCanvasElement | null = null;
+  private dibujando: boolean = false;
+  private resolverFirma: ((firma: string | null) => void) | null = null;
+
+  pedirFirmaCliente(resumen: any): Promise<string | null> {
+    this.ordenPorFirmar = resumen;
+    this.hayFirma = false;
+    return new Promise(resolve => {
+      this.resolverFirma = resolve;
+      this.modalFirmaAbierta = true;
+      this.cdRef.detectChanges();
+    });
+  }
+
+  prepararCanvasFirma() {
+    this.canvasFirma = document.getElementById('canvasFirmaSalida') as HTMLCanvasElement | null;
+    this.limpiarFirma();
+  }
+
+  limpiarFirma() {
+    const c = this.canvasFirma;
+    const ctx = c?.getContext('2d');
+    if (!c || !ctx) return;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    this.hayFirma = false;
+  }
+
+  private puntoDeFirma(ev: PointerEvent) {
+    const c = this.canvasFirma!;
+    const r = c.getBoundingClientRect();
+    return {
+      x: (ev.clientX - r.left) * (c.width / r.width),
+      y: (ev.clientY - r.top) * (c.height / r.height)
+    };
+  }
+
+  iniciarTrazo(ev: PointerEvent) {
+    const ctx = this.canvasFirma?.getContext('2d');
+    if (!this.canvasFirma || !ctx) return;
+    ev.preventDefault();
+    this.canvasFirma.setPointerCapture?.(ev.pointerId);
+
+    const p = this.puntoDeFirma(ev);
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x + 0.1, p.y + 0.1);
+    ctx.stroke();
+
+    this.dibujando = true;
+    this.hayFirma = true;
+  }
+
+  trazar(ev: PointerEvent) {
+    const ctx = this.canvasFirma?.getContext('2d');
+    if (!this.dibujando || !this.canvasFirma || !ctx) return;
+    ev.preventDefault();
+    const p = this.puntoDeFirma(ev);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  }
+
+  terminarTrazo() {
+    this.dibujando = false;
+  }
+
+  confirmarFirma() {
+    if (!this.canvasFirma || !this.hayFirma) return;
+    this.cerrarModalFirma(this.canvasFirma.toDataURL('image/png'));
+  }
+
+  /** Botón de la esquina: cierra la pantalla sin firmar. */
+  omitirFirma() {
+    this.cerrarModalFirma(null);
+  }
+
+  private cerrarModalFirma(firma: string | null) {
+    const resolver = this.resolverFirma;
+    this.resolverFirma = null;
+    this.modalFirmaAbierta = false;
+    this.dibujando = false;
+    this.cdRef.detectChanges();
+    resolver?.(firma);
+  }
+
+  alCerrarseModalFirma() {
+    if (this.resolverFirma) this.cerrarModalFirma(null);
+    this.modalFirmaAbierta = false;
+  }
+
+  /**
+   * Pide las DOS firmas del comprobante, una después de otra, y las guarda dentro de los cilindros
+   * de la salida (primer cilindro, junto a registrado_por, sin migración):
+   *   1) quien ENTREGA (el usuario que registra el despacho)  -> firma_entrega
+   *   2) el CLIENTE que recibe                                -> firma_cliente
+   * Cada una se puede dejar para después (botón de la esquina) y firmarse desde el Historial.
+   * Devuelve cuántas firmas quedaron guardadas (0, 1 o 2).
+   */
+  private async pedirYGuardarFirma(
+    salidaId: any,
+    cilindros: any[],
+    resumen: { etiqueta: string; nombre: string; items: { izq: string; der?: string }[]; total: string },
+    nombreEntrega: string
+  ): Promise<number> {
+    if (!salidaId) return 0;
+
+    const firmaEnt = await this.pedirFirmaCliente({
+      titulo: 'Firma de quien entrega',
+      intro: 'Quien entrega los cilindros firma en la pantalla (paso 1 de 2).',
+      etiqueta: 'Entregado por',
+      nombre: nombreEntrega || 'Usuario',
+      items: resumen.items,
+      total: resumen.total,
+      textoSalir: 'Firmar después'
+    });
+
+    const firmaCli = await this.pedirFirmaCliente({
+      titulo: 'Firma del cliente',
+      intro: `El ${resumen.etiqueta.toLowerCase()} confirma la recepción de los cilindros firmando en la pantalla (paso 2 de 2).`,
+      etiqueta: resumen.etiqueta,
+      nombre: resumen.nombre,
+      items: resumen.items,
+      total: resumen.total,
+      textoSalir: 'Firmar después'
+    });
+
+    if (!firmaEnt && !firmaCli) return 0;
+
+    try {
+      const ahora = new Date().toISOString();
+      const conFirmas = cilindros.map((c: any, i: number) => i === 0 ? {
+        ...c,
+        ...(firmaEnt ? { firma_entrega: firmaEnt, firma_entrega_fecha: ahora } : {}),
+        ...(firmaCli ? { firma_cliente: firmaCli, firma_fecha: ahora } : {})
+      } : c);
+      const { error } = await this.supabaseService.supabase
+        .from('salida_cilindros')
+        .update({ cilindros_egresados: conFirmas })
+        .eq('id', salidaId);
+      if (error) throw error;
+      return (firmaEnt ? 1 : 0) + (firmaCli ? 1 : 0);
+    } catch (err) {
+      console.error('No se pudieron guardar las firmas:', err);
+      this.mostrarToast('No se pudieron guardar las firmas. Fírmalas después desde el Historial.', 'warning');
+      return 0;
+    }
+  }
+
   // ===================== PRÉSTAMO =====================
 
   elegirModoPrestamo(modo: 'NINGUNO' | 'HORAS' | 'DIAS') {
-    if (this.modoPrestamo === modo) return;
+    this.prestamoDecidido = true;
+    if (this.modoPrestamo === modo && modo !== 'NINGUNO') return;
     this.modoPrestamo = modo;
     this.cantidadPrestamo = null; // las horas y los días no se mezclan
+    if (modo === 'NINGUNO') {
+      // Sin préstamo no hay garantía
+      this.conGarantia = false;
+      this.decisionGarantia = null;
+      this.montoTotal = null;
+      this.garantiaMonto = null;
+      this.garantiaNota = '';
+    }
     this.recalcularPrestamo();
   }
 
@@ -1447,8 +1738,15 @@ export class SalidaPage implements OnInit {
   }
 
   limpiarFormulario() {
+    this.firmaCliente = '';
+    this.firmaFecha = '';
+    this.firmaEntrega = '';
+    this.firmaEntregaFecha = '';
     this.listaCilindros = [];
     this.estado = '';
+    this.condicionesEnvio = { ph: false, valvula: false };
+    this.motivoDevolucion = '';
+    this.motivoDetalle = '';
     this.decisionGarantia = null;
     this.observacion = '';
     this.cilindroEncontrado = null;
@@ -1471,6 +1769,8 @@ export class SalidaPage implements OnInit {
     this.garantiaMoneda = 'PEN';
     this.garantiaNota = '';
     this.garantiaEstadoActual = null;
+    this.decisionGarantia = null;
+    this.prestamoDecidido = false;
     this.recalcularPrestamo();
     this.origenActualNombre = '';
     this.origenActualEntidadNombre = '';

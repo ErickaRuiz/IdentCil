@@ -43,6 +43,7 @@ interface Mov {
   capacidad: string;
   fecha: Date;
   cliente: string;
+  ruc: string;         // RUC / documento del cliente ('' si no se conoce)
   almacen: string;     // ingreso/recojo: dónde llegó · salida: de dónde salió (o a dónde, si es traslado)
   traslado: boolean;
   detalle: string;
@@ -95,8 +96,10 @@ export class ReportesPage {
   // ---- Datos en memoria (se leen una vez al entrar: así las búsquedas son instantáneas) ----
   cilindros: any[] = [];
   almacenes: string[] = [];
+  proveedores: { id: string; nombre: string; ruc: string }[] = [];
   private mapAlm = new Map<string, string>();
   private mapCli = new Map<string, string>();
+  private mapDoc = new Map<string, string>();
   // Usuario que tiene la sesión abierta (el del Perfil): sale como "Impreso por" en los PDF
   usuarioActual = '';
   private usuarioActualId = '';
@@ -115,8 +118,8 @@ export class ReportesPage {
 
   // ---- Reportes generales ----
   reportes: { id: IdReporte; titulo: string; desc: string; icono: string }[] = [
-    { id: 'calle', titulo: 'Cilindros en la calle', desc: 'Qué cliente tiene cada cilindro y hace cuántos días', icono: 'exit-outline' },
-    { id: 'planta', titulo: 'Inventario en planta', desc: 'Cilindros dentro, por almacén y tipo de gas', icono: 'cube-outline' },
+    { id: 'calle', titulo: 'Cilindros prestados / Asignación', desc: 'Cilindros que cada cliente tiene en su poder, por tipo de gas', icono: 'exit-outline' },
+    { id: 'planta', titulo: 'Inventario en planta', desc: 'Cilindros dentro, por almacén, propietario y tipo de gas', icono: 'cube-outline' },
     { id: 'ph', titulo: 'Pruebas hidrostáticas', desc: 'Cilindros con la PH vencida o por vencer', icono: 'shield-checkmark-outline' },
     { id: 'movimientos', titulo: 'Movimientos', desc: 'Ingresos, salidas y recojos por fechas', icono: 'swap-vertical-outline' }
   ];
@@ -127,6 +130,7 @@ export class ReportesPage {
   fTexto = '';
   fAlmacen = '';
   fGas = '';
+  fProp = '';          // '' = sin filtro · 'ELECTRAMETAL' · 'CLIENTES' · 'PROVEEDORES'
   fMeses = '6';
   fDesde = '';
   fHasta = '';
@@ -193,7 +197,7 @@ export class ReportesPage {
     this.cdRef.detectChanges();
 
     try {
-      const [rc, ingresos, salidas, recojos, almacenes, clientes] = await Promise.all([
+      const [rc, ingresos, salidas, recojos, almacenes, clientes, proveedores] = await Promise.all([
         this.supabaseService.supabase
           .from('cilindros')
           .select('*, clientes ( nombre_razon_social, tipo_documento, num_documento )')
@@ -202,7 +206,8 @@ export class ReportesPage {
         this.leer('salida_cilindros'),
         this.leer('recojos'),
         this.leer('almacenes'),
-        this.leer('clientes')
+        this.leer('clientes'),
+        this.leer('proveedores')
       ]);
 
       if (rc.error) {
@@ -213,6 +218,15 @@ export class ReportesPage {
       this.mapAlm = new Map(almacenes.map(a => [String(a.id), a.nombre || '']));
       this.almacenes = almacenes.map(a => a.nombre).filter(n => !!n);
       this.mapCli = new Map(clientes.map(c => [String(c.id), c.nombre_razon_social || '']));
+      this.proveedores = proveedores
+        .map(p => ({
+          id: String(p.id),
+          ruc: String(p.ruc || p.num_documento || ''),
+          nombre: String(p.razon_social || p.nombre_razon_social || p.nombre || p.ruc || '')
+        }))
+        .filter(p => !!p.nombre)
+        .sort((a, b) => a.nombre.localeCompare(b.nombre));
+      this.mapDoc = new Map(clientes.map(c => [String(c.id), String(c.num_documento || '')]));
 
       await this.cargarUsuarios();
       this.armarMovimientos(ingresos, salidas, recojos);
@@ -301,6 +315,7 @@ export class ReportesPage {
   private armarMovimientos(ingresos: any[], salidas: any[], recojos: any[]) {
     const nomAlm = (id: any) => (id != null ? this.mapAlm.get(String(id)) || '' : '');
     const nomCli = (id: any) => (id != null ? this.mapCli.get(String(id)) || '' : '');
+    const docCli = (id: any) => (id != null ? this.mapDoc.get(String(id)) || '' : '');
     const movs: Mov[] = [];
 
     ingresos.forEach(r => {
@@ -314,6 +329,7 @@ export class ReportesPage {
           capacidad: it?.capacidad || '',
           fecha: f,
           cliente: nomCli(r.cliente_id),
+          ruc: docCli(r.cliente_id),
           almacen: nomAlm(r.almacen_id),
           traslado: false,
           detalle: r.observacion || '',
@@ -336,6 +352,7 @@ export class ReportesPage {
           capacidad: it?.capacidad || '',
           fecha: f,
           cliente,
+          ruc: docCli(r.cliente_id),
           almacen: traslado ? destino : nomAlm(r.almacen_id),
           traslado,
           detalle: r.observacion || '',
@@ -354,6 +371,7 @@ export class ReportesPage {
         capacidad: '',
         fecha: f,
         cliente: r.cliente_id != null ? nomCli(r.cliente_id) : String(r.cliente ?? ''),
+        ruc: docCli(r.cliente_id),
         almacen: nomAlm(r.almacen_destino_id),
         traslado: false,
         detalle: [r.motivo, r.estado].filter((t: any) => !!t).join(' · '),
@@ -471,6 +489,11 @@ export class ReportesPage {
   }
 
   descripcionMov(m: Mov): string {
+    const base = this.descripcionBase(m);
+    return m.detalle ? `${base} · Motivo: ${m.detalle}` : base;
+  }
+
+  private descripcionBase(m: Mov): string {
     const cli = m.cliente ? m.cliente.toUpperCase() : '';
     const alm = m.almacen ? m.almacen.toUpperCase() : '';
     if (m.tipo === 'INGRESO') {
@@ -513,6 +536,7 @@ export class ReportesPage {
     this.fTexto = '';
     this.fAlmacen = '';
     this.fGas = '';
+    this.fProp = '';
     this.fTipo = '';
     this.generar();
   }
@@ -534,7 +558,58 @@ export class ReportesPage {
     return campos.some(c => String(c ?? '').toLowerCase().includes(t));
   }
 
-  /** 1) Cilindros que están con clientes. */
+  /** Cuenta por valor: "OXÍGENO: 3 · ACETILENO: 2". */
+  private desglose(valores: string[]): string {
+    const m = new Map<string, number>();
+    valores.forEach(v => m.set(v, (m.get(v) || 0) + 1));
+    return Array.from(m.entries())
+      .sort((x, y) => x[0].localeCompare(y[0]))
+      .map(([k, n]) => `${k}: ${n}`)
+      .join(' · ') || '-';
+  }
+
+  /** Un cilindro es de ELECTRAMETAL si no tiene cliente propietario (o el propietario es ELECTRAMETAL). */
+  private esPropio(c: any): boolean {
+    if (this.proveedorDe(c)) return false;
+    const n = String(c?.clientes?.nombre_razon_social || '').toUpperCase();
+    return !n || n.includes('ELECTRAMETAL');
+  }
+
+  /** Proveedor dueño del cilindro (por `proveedor_id` o por RUC/nombre en `procedencia`; ajustar si en tu tabla es otro campo). */
+  private proveedorDe(c: any) {
+    const norm = (s: any) => String(s || '').toUpperCase().replace(/\s+/g, ' ').trim();
+    const proc = norm(c?.procedencia);
+    return this.proveedores.find(p => {
+      const nom = norm(p.nombre);
+      return (c?.proveedor_id != null && String(c.proveedor_id) === p.id)
+        || (!!p.ruc && proc.includes(p.ruc))
+        || (!!p.ruc && String(c?.clientes?.num_documento || '') === p.ruc)   // proveedor copiado como cliente: el RUC no cambia al renombrar
+        || (proc.length >= 4 && !!nom && (proc === nom || proc.includes(nom) || nom.includes(proc)));
+    });
+  }
+
+  private propietarioDe(c: any): string {
+    const prov = this.proveedorDe(c);
+    if (prov) return prov.nombre.toUpperCase();
+    return this.esPropio(c) ? 'ELECTRAMETAL' : String(c.clientes.nombre_razon_social).toUpperCase();
+  }
+
+  private nombreProp(): string {
+    return this.fProp === 'CLIENTES' ? 'Clientes' : this.fProp === 'PROVEEDORES' ? 'Proveedores' : 'ELECTRAMETAL';
+  }
+
+  /** Código de producto del cilindro (ajustar el nombre de la columna si en tu tabla es otro). */
+  private codigoDe(c: any): string {
+    return String(c?.codigo_producto ?? c?.codigo ?? '-');
+  }
+
+  /** Estado del cilindro: vacío, lleno u otro (ajustar el nombre de la columna si en tu tabla es otro). */
+  private estadoDe(c: any): string {
+    const estado = String(c?.estado_cilindro ?? c?.estado ?? '-').toUpperCase();
+    return c?.condicion_cilindro ? `${estado} · ${String(c.condicion_cilindro).toUpperCase()}` : estado;
+  }
+
+  /** 1) Cilindros prestados / en asignación: los que cada cliente tiene en su poder. */
   private repCalle(): TablaReporte {
     const ahora = Date.now();
     const items = this.cilindros
@@ -544,66 +619,90 @@ export class ReportesPage {
         const m = x.s.mov as Mov;
         return {
           serie: x.c.numero_serie,
-          gas: x.c.tipo_gas || m.gas || '-',
+          gas: String(x.c.tipo_gas || m.gas || '-').toUpperCase(),
           cliente: (m.cliente || 'Cliente sin nombre registrado').toUpperCase(),
+          ruc: m.ruc || '',
           usuario: m.usuario || '-',
           fecha: m.fecha,
           dias: Math.floor((ahora - m.fecha.getTime()) / 86400000)
         };
       })
-      .filter(x => this.coincide(this.fTexto, x.serie, x.cliente, x.gas))
-      .sort((a, b) => b.dias - a.dias);
+      .filter(x => this.coincide(this.fTexto, x.serie, x.cliente, x.ruc, x.gas))
+      .sort((a, b) => a.cliente.localeCompare(b.cliente) || b.dias - a.dias);
 
-    const clientes = new Set(items.map(i => i.cliente));
+    const porCliente = new Map<string, string[]>();
+    items.forEach(i => porCliente.set(i.cliente, [...(porCliente.get(i.cliente) || []), i.gas]));
     const largos = items.filter(i => i.dias > 30).length;
 
     return {
       id: 'calle',
-      titulo: 'Cilindros en la calle por cliente',
+      titulo: 'Cilindros prestados / Asignación por cliente',
       subtitulo: this.fTexto ? `Filtro: "${this.fTexto}"` : 'Cilindros que salieron y todavía no se recogen',
-      cols: [{ t: 'Serie', w: 28 }, { t: 'Tipo de gas', w: 30 }, { t: 'Cliente', w: 50 }, { t: 'Salió el', w: 24 }, { t: 'Días', w: 14 }, { t: 'Salida hecha por', w: 36 }],
-      filas: items.map(i => [i.serie, i.gas, i.cliente, this.fmtCorta(i.fecha), `${i.dias}`, i.usuario]),
+      cols: [{ t: 'Serie', w: 24 }, { t: 'Tipo de gas', w: 26 }, { t: 'Cliente', w: 44 }, { t: 'RUC', w: 22 }, { t: 'Salió el', w: 22 }, { t: 'Días', w: 12 }, { t: 'Salida hecha por', w: 32 }],
+      filas: items.map(i => [i.serie, i.gas, i.cliente, i.ruc || '-', this.fmtCorta(i.fecha), `${i.dias}`, i.usuario]),
       alertas: items.map(i => i.dias > 30),
       resumen: [
-        `Total en la calle: ${items.length} cilindro(s) con ${clientes.size} cliente(s)`,
+        `Total en poder de clientes: ${items.length} cilindro(s) con ${porCliente.size} cliente(s)`,
+        `Por tipo de gas: ${this.desglose(items.map(i => i.gas))}`,
+        ...Array.from(porCliente.entries()).map(([cli, gases]) => `${cli}: ${gases.length} (${this.desglose(gases)})`),
         `Con más de 30 días fuera: ${largos}`
       ],
       idxTitulo: 0
     };
   }
 
-  /** 2) Cilindros dentro de planta, por almacén. */
+  /** 2) Cilindros dentro de planta, por almacén, propietario y tipo de gas. */
   private repPlanta(): TablaReporte {
+    // Al escribir una serie, RUC/DNI, cliente o gas se busca en todos los cilindros (dentro o fuera de planta) y se ignora el filtro de propietario
+    const buscando = !!this.fTexto.trim();
     const items = this.cilindros
       .map(c => ({ c, s: this.situacion(c.numero_serie) }))
-      .filter(x => x.s.estado !== 'FUERA')
+      .filter(x => buscando || x.s.estado !== 'FUERA')
       .map(x => ({
         serie: x.c.numero_serie,
+        codigo: this.codigoDe(x.c),
         gas: String(x.c.tipo_gas || '-').toUpperCase(),
         capacidad: this.capacidadDe(x.c),
-        almacen: x.s.estado === 'DENTRO' ? (x.s.mov?.almacen || 'Almacén sin especificar') : SIN_UBICACION,
-        propietario: String(x.c.clientes?.nombre_razon_social || 'SIN CLIENTE').toUpperCase()
+        estado: this.estadoDe(x.c),
+        almacen: x.s.estado === 'FUERA'
+          ? `Fuera de planta · ${(x.s.mov?.cliente || 'cliente sin nombre').toUpperCase()}`
+          : x.s.estado === 'DENTRO' ? (x.s.mov?.almacen || 'Almacén sin especificar') : SIN_UBICACION,
+        propietario: this.propietarioDe(x.c),
+        propio: this.esPropio(x.c),
+        provId: this.proveedorDe(x.c)?.id || '',
+        ruc: String(this.proveedorDe(x.c)?.ruc || x.c.clientes?.num_documento || '')
       }))
       .filter(x => !this.fAlmacen || x.almacen === this.fAlmacen)
       .filter(x => !this.fGas || x.gas === this.fGas)
-      .filter(x => this.coincide(this.fTexto, x.serie, x.propietario))
+      .filter(x => {
+        if (!this.fProp || buscando) return true;
+        if (this.fProp === 'ELECTRAMETAL') return x.propio;
+        if (this.fProp === 'CLIENTES') return !x.propio && !x.provId;
+        return !!x.provId;   // PROVEEDORES
+      })
+      .filter(x => this.coincide(this.fTexto, x.serie, x.propietario, x.ruc, x.gas, x.codigo))
       .sort((a, b) => a.almacen.localeCompare(b.almacen) || String(a.serie).localeCompare(String(b.serie)));
 
     const porAlmacen = new Map<string, number>();
     items.forEach(i => porAlmacen.set(i.almacen, (porAlmacen.get(i.almacen) || 0) + 1));
+    const propios = items.filter(i => i.propio).length;
+    const deProv = items.filter(i => !!i.provId).length;
 
-    const filtros = [this.fAlmacen && `Almacén: ${this.fAlmacen}`, this.fGas && `Gas: ${this.fGas}`, this.fTexto && `Filtro: "${this.fTexto}"`]
+    const filtros = [this.fAlmacen && `Almacén: ${this.fAlmacen}`, this.fGas && `Gas: ${this.fGas}`,
+      !buscando && this.fProp && `Propietario: ${this.nombreProp()}`, this.fTexto && `Filtro: "${this.fTexto}"`]
       .filter(t => !!t).join(' · ');
 
     return {
       id: 'planta',
       titulo: 'Inventario de cilindros en planta',
       subtitulo: filtros || 'Todos los cilindros que están dentro de planta',
-      cols: [{ t: 'Serie', w: 30 }, { t: 'Tipo de gas', w: 30 }, { t: 'Capacidad', w: 24 }, { t: 'Almacén', w: 40 }, { t: 'Propietario', w: 58 }],
-      filas: items.map(i => [i.serie, i.gas, i.capacidad, i.almacen, i.propietario]),
+      cols: [{ t: 'Serie', w: 24 }, { t: 'Código', w: 22 }, { t: 'Propietario', w: 40 }, { t: 'Tipo de gas', w: 26 }, { t: 'Capacidad', w: 24 }, { t: 'Estado', w: 18 }, { t: 'Almacén', w: 28 }],
+      filas: items.map(i => [i.serie, i.codigo, i.propietario, i.gas, i.capacidad, i.estado, i.almacen]),
       alertas: items.map(i => i.almacen === SIN_UBICACION),
       resumen: [
-        `Total dentro de planta: ${items.length} cilindro(s)`,
+        buscando ? `Cilindros encontrados: ${items.length}` : `Total dentro de planta: ${items.length} cilindro(s)`,
+        `Por tipo de gas: ${this.desglose(items.map(i => i.gas))}`,
+        `De ELECTRAMETAL: ${propios} · De clientes: ${items.length - propios - deProv} · De proveedores: ${deProv}`,
         ...Array.from(porAlmacen.entries()).map(([alm, n]) => `${alm}: ${n}`)
       ],
       idxTitulo: 0
@@ -667,7 +766,7 @@ export class ReportesPage {
     const lista = this.movs
       .filter(m => (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta))
       .filter(m => !this.fTipo || m.tipo === this.fTipo)
-      .filter(m => this.coincide(this.fTexto, m.serie, m.cliente, m.almacen, m.usuario))
+      .filter(m => this.coincide(this.fTexto, m.serie, m.cliente, m.ruc, m.almacen, m.usuario))
       .sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
 
     const cuenta = (t: TipoMov) => lista.filter(m => m.tipo === t).length;
@@ -678,7 +777,7 @@ export class ReportesPage {
       titulo: 'Movimientos de cilindros',
       subtitulo: `Del ${this.fDesde ? this.fmtIso(this.fDesde) : 'inicio'} al ${this.fHasta ? this.fmtIso(this.fHasta) : 'hoy'}`
         + (this.fTipo ? ` · Solo ${etiqueta(this.fTipo as TipoMov).toLowerCase()}s` : ''),
-      cols: [{ t: 'Fecha y hora', w: 30 }, { t: 'Movimiento', w: 20 }, { t: 'Serie', w: 28 }, { t: 'Gas', w: 24 }, { t: 'Cliente', w: 34 }, { t: 'Almacén', w: 24 }, { t: 'Hecho por', w: 22 }],
+      cols: [{ t: 'Fecha y hora', w: 26 }, { t: 'Movimiento', w: 17 }, { t: 'Serie', w: 24 }, { t: 'Gas', w: 20 }, { t: 'Cliente', w: 30 }, { t: 'Almacén', w: 20 }, { t: 'Motivo', w: 30 }, { t: 'Hecho por', w: 15 }],
       filas: lista.map(m => [
         this.fmtFechaHora(m.fecha),
         etiqueta(m.tipo),
@@ -686,6 +785,7 @@ export class ReportesPage {
         String(gasDe(m)).toUpperCase(),
         (m.cliente || '-').toUpperCase(),
         (m.almacen || '-').toUpperCase(),
+        m.detalle || '-',
         m.usuario || '-'
       ]),
       alertas: lista.map(() => false),
@@ -886,6 +986,9 @@ export class ReportesPage {
     fila('Altura', c.largo_altura ? `${c.largo_altura} cm` : '-');
     fila('Color', c.color || '-');
     fila('Prueba hidrostática (PH)', c.ph || '-');
+    fila('Fecha de última P.H', c.fecha_ph ? this.fmtIso(String(c.fecha_ph).slice(0, 10)) : '-');
+    fila('Código de producto', this.codigoDe(c));
+    fila('Estado del cilindro', this.estadoDe(c));
     fila('Procedencia', c.procedencia || '-');
     y += 4;
 

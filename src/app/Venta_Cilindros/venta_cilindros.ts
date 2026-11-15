@@ -40,7 +40,9 @@ import {
   eyeOutline,
   timeOutline,
   cashOutline,
-  printOutline
+  printOutline,
+  peopleOutline,
+  calendarOutline
 } from 'ionicons/icons';
 
 interface CilindroVenta {
@@ -48,6 +50,10 @@ interface CilindroVenta {
   numeroSerie: string;
   tipoGas: string;
   capacidad: string;
+  capValor: string;        // cantidad de la capacidad (para la columna Capacidad)
+  um: string;              // unidad de medida (U.M)
+  almacen: string;         // almacén donde está el cilindro
+  almacenId: number | null;
   marca: string;
   propietarioId: number | null;
   propietario: string;
@@ -69,10 +75,25 @@ interface VentaHistorial {
   serie: string;
   gas: string;
   capacidad: string;
+  capValor: string;
+  um: string;
+  almacen: string;
   comprador: string;
   compradorDoc: string;
+  propietarioAnterior: string;   // quien era el dueño justo antes de esta venta
+  trayectoria: string[];         // todos los dueños de la serie, del primero al actual
   fecha: Date | null;
   precio: number | null;
+}
+
+/** Un paso en la cadena de propietarios de una serie. */
+interface PasoPropietario {
+  nombre: string;
+  documento: string;
+  fecha: Date | null;      // null = propietario original
+  precio: number | null;
+  vendedor: string;
+  actual: boolean;
 }
 
 /** Datos de la última venta, para armar el comprobante. */
@@ -82,8 +103,13 @@ interface VentaRealizada {
   compradorNombre: string;
   compradorDoc: string;
   vendedor: string;
-  items: { serie: string; gas: string; capacidad: string; precio: number | null }[];
+  items: { serie: string; gas: string; capacidad: string; capValor: string; um: string; almacen: string; precio: number | null }[];
   total: number;
+}
+
+interface AlmacenVenta {
+  id: number;
+  nombre: string;
 }
 
 interface ClienteComprador {
@@ -131,11 +157,23 @@ export class VentaCilindrosPage implements OnInit {
   modalCompradorAbierto = false;
   comprador: ClienteComprador | null = null;
 
+  // Almacén desde el que se vende (se elige antes de vender)
+  almacenes: AlmacenVenta[] = [];
+  almacenVenta: AlmacenVenta | null = null;
+  modalAlmacenAbierto = false;
+
   // Vista: vender cilindros o ver el historial de ventas
   vista: 'vender' | 'historial' = 'vender';
   historial: VentaHistorial[] = [];
   ventasFiltradas: VentaHistorial[] = [];
   errorHistorial = '';
+  fechaDesde = '';   // YYYY-MM-DD (calendario)
+  fechaHasta = '';
+
+  // Historial de propietarios de una serie
+  modalDuenosAbierto = false;
+  duenosSerie = '';
+  duenosPasos: PasoPropietario[] = [];
 
   // Comprobante de la última venta
   ultimaVenta: VentaRealizada | null = null;
@@ -170,7 +208,9 @@ export class VentaCilindrosPage implements OnInit {
       eyeOutline,
       timeOutline,
       cashOutline,
-      printOutline
+      printOutline,
+      peopleOutline,
+      calendarOutline
     });
   }
 
@@ -240,6 +280,10 @@ export class VentaCilindrosPage implements OnInit {
 
       const almacenes: { [id: number]: string } = {};
       (almRes.data || []).forEach((a: any) => { almacenes[a.id] = a.nombre; });
+      this.almacenes = (almRes.data || []).map((a: any) => ({ id: a.id, nombre: String(a.nombre || `Almacén #${a.id}`) }));
+      if (this.almacenVenta) {
+        this.almacenVenta = this.almacenes.find(a => a.id === this.almacenVenta!.id) || null;
+      }
 
       // Se conservan las selecciones que sigan existiendo tras recargar
       const marcados = new Set(this.seleccionados.map(c => c.id));
@@ -251,9 +295,18 @@ export class VentaCilindrosPage implements OnInit {
         const prestado = !!est && !estaDentro(est) && haSalido(est);
 
         let ubicacion = 'Sin movimientos registrados';
+        let almacenNombre = '-';
+        let almacenId: number | null = null;
         if (est && estaDentro(est)) {
           const alm = est.almacenId ? (almacenes[est.almacenId] || `Almacén #${est.almacenId}`) : 'almacén';
           ubicacion = `En almacén: ${alm}`;
+          almacenNombre = alm;
+          almacenId = est.almacenId ? Number(est.almacenId) : null;
+        } else if (!est && c.almacen_id) {
+          // Sin movimientos: se usa el almacén con el que se registró el cilindro
+          almacenId = Number(c.almacen_id);
+          almacenNombre = almacenes[almacenId] || `Almacén #${almacenId}`;
+          ubicacion = `En almacén: ${almacenNombre}`;
         } else if (prestado) {
           ubicacion = `Prestado${est?.destino ? ': ' + est.destino : ''}`;
         }
@@ -263,6 +316,10 @@ export class VentaCilindrosPage implements OnInit {
           numeroSerie: c.numero_serie || 'SIN SERIE',
           tipoGas: c.tipo_gas || 'NO ESPECIFICADO',
           capacidad: this.textoCapacidad(c),
+          capValor: this.capacidadPartes(c).valor,
+          um: this.capacidadPartes(c).um,
+          almacen: almacenNombre,
+          almacenId,
           marca: c.marca || 'N/A',
           propietarioId: c.cliente_id || null,
           propietario,
@@ -289,10 +346,16 @@ export class VentaCilindrosPage implements OnInit {
 
   /** Capacidad según el registro: ACETILENO en kg (contenido), el resto en litros. */
   private textoCapacidad(c: any): string {
+    const p = this.capacidadPartes(c);
+    return p.um ? `${p.valor} ${p.um}` : p.valor;
+  }
+
+  /** Capacidad separada en cantidad y unidad de medida (columnas Capacidad y U.M). */
+  private capacidadPartes(c: any): { valor: string; um: string } {
     const esAcetileno = (c.tipo_gas || '').toString().toUpperCase().includes('ACETILENO');
-    if (esAcetileno) return c.contenido ? `${c.contenido} kg` : 'N/A';
-    if (c.litros) return `${c.litros} L`;
-    return c.contenido ? `${c.contenido} kg` : 'N/A';
+    if (esAcetileno) return c.contenido ? { valor: String(c.contenido), um: 'kg' } : { valor: 'N/A', um: '' };
+    if (c.litros) return { valor: String(c.litros), um: 'L' };
+    return c.contenido ? { valor: String(c.contenido), um: 'kg' } : { valor: 'N/A', um: '' };
   }
 
   // ===== FILTROS =====
@@ -307,21 +370,48 @@ export class VentaCilindrosPage implements OnInit {
     this.cilindrosFiltrados = this.todos.filter(c => {
       // Solo se pueden vender cilindros cuya propiedad es de ELECTRAMETAL
       if (!c.esElectrametal) return false;
+      // Solo los cilindros que están en el almacén desde el que se vende
+      if (this.almacenVenta && c.almacenId !== this.almacenVenta.id) return false;
       if (!t) return true;
       return c.numeroSerie.toLowerCase().includes(t) ||
         c.tipoGas.toLowerCase().includes(t) ||
         c.propietario.toLowerCase().includes(t);
     });
 
-    this.ventasFiltradas = !t
-      ? [...this.historial]
-      : this.historial.filter(v =>
-          v.serie.toLowerCase().includes(t) ||
-          v.gas.toLowerCase().includes(t) ||
-          v.comprador.toLowerCase().includes(t) ||
-          v.compradorDoc.toLowerCase().includes(t));
+    // Rango de fechas del calendario (día completo, hora local)
+    const desde = this.fechaDesde ? new Date(`${this.fechaDesde}T00:00:00`).getTime() : null;
+    const hasta = this.fechaHasta ? new Date(`${this.fechaHasta}T23:59:59.999`).getTime() : null;
+
+    this.ventasFiltradas = this.historial.filter(v => {
+      if (desde !== null || hasta !== null) {
+        const f = v.fecha?.getTime();
+        if (f === undefined) return false;
+        if (desde !== null && f < desde) return false;
+        if (hasta !== null && f > hasta) return false;
+      }
+      if (!t) return true;
+      return v.serie.toLowerCase().includes(t) ||
+        v.gas.toLowerCase().includes(t) ||
+        v.comprador.toLowerCase().includes(t) ||
+        v.compradorDoc.toLowerCase().includes(t) ||
+        v.trayectoria.some(n => n.toLowerCase().includes(t));
+    });
 
     this.cdRef.detectChanges();
+  }
+
+  cambiarFechas() {
+    // Si "desde" quedó después de "hasta", se acomodan para no dejar el rango vacío
+    if (this.fechaDesde && this.fechaHasta && this.fechaDesde > this.fechaHasta) {
+      [this.fechaDesde, this.fechaHasta] = [this.fechaHasta, this.fechaDesde];
+    }
+    this.aplicarFiltro();
+  }
+
+  limpiarFechas() {
+    this.fechaDesde = '';
+    this.fechaHasta = '';
+    this.aplicarFiltro();
   }
 
   cambiarVista(vista: 'vender' | 'historial') {
@@ -351,9 +441,28 @@ export class VentaCilindrosPage implements OnInit {
       const cilPorId = new Map<any, CilindroVenta>(this.todos.map(c => [c.id, c] as [any, CilindroVenta]));
       const cliPorId = new Map<any, ClienteComprador>(this.compradores.map(c => [c.id, c] as [any, ClienteComprador]));
 
+      // Trayectoria de propietarios por cilindro: el primer dueño sale del
+      // propietario anterior de la venta más antigua; luego cada comprador.
+      const nombreDe = (id: any): string => id == null ? 'SIN PROPIETARIO' : (cliPorId.get(id)?.nombre || 'PROPIETARIO NO ENCONTRADO');
+      const ventasPorCil = new Map<any, any[]>();
+      (data || []).forEach((r: any) => {
+        const k = r.cilindro_id ?? `serie:${r.numero_serie}`;
+        if (!ventasPorCil.has(k)) ventasPorCil.set(k, []);
+        ventasPorCil.get(k)!.push(r);
+      });
+      const tiempo = (r: any) => new Date(r.fecha || r.created_at || 0).getTime() || 0;
+      const trayectorias = new Map<any, string[]>();
+      ventasPorCil.forEach((filas, k) => {
+        filas.sort((a, b) => tiempo(a) - tiempo(b));
+        const cadena = [nombreDe(filas[0].propietario_anterior_id)];
+        filas.forEach(f => cadena.push(nombreDe(f.cliente_id)));
+        trayectorias.set(k, cadena);
+      });
+
       this.historial = (data || []).map((r: any) => {
         const cil = cilPorId.get(r.cilindro_id);
         const cli = cliPorId.get(r.cliente_id);
+        const kCil = r.cilindro_id ?? `serie:${r.numero_serie}`;
         const f = r.fecha || r.created_at;
         const fecha = f ? new Date(f) : null;
         return {
@@ -363,8 +472,15 @@ export class VentaCilindrosPage implements OnInit {
           serie: cil?.numeroSerie || r.numero_serie || 'SIN SERIE',
           gas: cil?.tipoGas || 'NO ESPECIFICADO',
           capacidad: cil?.capacidad || 'N/A',
+          capValor: cil?.capValor || 'N/A',
+          um: cil?.um || '',
+          almacen: r.almacen_id != null
+            ? (this.almacenes.find(a => a.id === Number(r.almacen_id))?.nombre || `Almacén #${r.almacen_id}`)
+            : (cil?.almacen || '-'),
           comprador: cli?.nombre || 'CLIENTE NO ENCONTRADO',
           compradorDoc: cli ? `${cli.tipoDocumento}: ${cli.numDocumento}` : '-',
+          propietarioAnterior: nombreDe(r.propietario_anterior_id),
+          trayectoria: trayectorias.get(kCil) || [],
           fecha: fecha && !isNaN(fecha.getTime()) ? fecha : null,
           precio: r.precio != null && !isNaN(Number(r.precio)) ? Number(r.precio) : null
         } as VentaHistorial;
@@ -471,11 +587,58 @@ export class VentaCilindrosPage implements OnInit {
       this.mostrarToast('Primero elige el cliente comprador.', 'warning');
       return;
     }
+    if (!this.almacenVenta) {
+      this.mostrarToast('Primero elige el almacén desde el que se vende.', 'warning');
+      return;
+    }
     if (c.prestado) {
       this.mostrarToast('Este cilindro está prestado. Recójalo antes de venderlo.', 'warning');
       return;
     }
     c.seleccionado = !c.seleccionado;
+  }
+
+  // ===== HISTORIAL DE PROPIETARIOS =====
+
+  /** Serie que coincide exactamente con lo escrito en el buscador (para mostrar el botón arriba). */
+  get serieBuscada(): string | null {
+    const t = this.filtro.trim().toLowerCase();
+    if (!t) return null;
+    const h = this.historial.find(x => x.serie.toLowerCase() === t);
+    return h ? h.serie : null;
+  }
+
+  verPropietariosSerie(serie: string) {
+    const ventas = this.historial
+      .filter(h => h.serie === serie)
+      .sort((a, b) => (a.fecha?.getTime() || 0) - (b.fecha?.getTime() || 0));
+    if (ventas.length === 0) return;
+
+    const pasos: PasoPropietario[] = [{
+      nombre: ventas[0].propietarioAnterior,
+      documento: '',
+      fecha: null,
+      precio: null,
+      vendedor: '',
+      actual: false
+    }];
+    ventas.forEach(v => pasos.push({
+      nombre: v.comprador,
+      documento: v.compradorDoc,
+      fecha: v.fecha,
+      precio: v.precio,
+      vendedor: v.vendedor,
+      actual: false
+    }));
+    pasos[pasos.length - 1].actual = true;
+
+    this.duenosSerie = serie;
+    this.duenosPasos = pasos;
+    this.modalDuenosAbierto = true;
+  }
+
+  cerrarPropietarios() {
+    this.modalDuenosAbierto = false;
   }
 
   // ===== COMPRADOR =====
@@ -508,6 +671,26 @@ export class VentaCilindrosPage implements OnInit {
     this.cerrarModalComprador();
   }
 
+  // ===== ALMACÉN DE VENTA =====
+
+  abrirModalAlmacen() {
+    this.modalAlmacenAbierto = true;
+  }
+
+  cerrarModalAlmacen() {
+    this.modalAlmacenAbierto = false;
+  }
+
+  elegirAlmacen(a: AlmacenVenta) {
+    this.almacenVenta = a;
+    // Se quitan las selecciones de cilindros que no estén en este almacén
+    this.todos.forEach(c => {
+      if (c.almacenId !== a.id) { c.seleccionado = false; c.precio = null; }
+    });
+    this.cerrarModalAlmacen();
+    this.aplicarFiltro();
+  }
+
   // ===== VENTA =====
 
   async registrarVenta() {
@@ -515,6 +698,10 @@ export class VentaCilindrosPage implements OnInit {
 
     if (!this.comprador) {
       this.mostrarToast('Elige primero el cliente comprador.', 'warning');
+      return;
+    }
+    if (!this.almacenVenta) {
+      this.mostrarToast('Elige primero el almacén desde el que se vende.', 'warning');
       return;
     }
     if (sel.length === 0) {
@@ -570,19 +757,27 @@ export class VentaCilindrosPage implements OnInit {
         numero_serie: c.numeroSerie,
         cliente_id: this.comprador!.id,
         propietario_anterior_id: c.propietarioId,
+        almacen_id: this.almacenVenta!.id,
         precio: this.precioDe(c),
         fecha: ahora,
         vendedor
       }));
       let avisoColumna = false;
       let { error: errVenta } = await sb.from('ventas_cilindros').insert(filas);
-      if (errVenta && /vendedor/i.test(errVenta.message || '')) {
-        // Falta la columna "vendedor": se guarda igual la constancia, sin ese dato
-        const sinVendedor = filas.map(({ vendedor, ...resto }) => resto);
-        ({ error: errVenta } = await sb.from('ventas_cilindros').insert(sinVendedor));
+      if (errVenta && /vendedor|almacen_id/i.test(errVenta.message || '')) {
+        // Falta alguna columna: se guarda igual la constancia sin ese dato
+        const quitar: string[] = [];
+        if (/vendedor/i.test(errVenta.message || '')) quitar.push('vendedor');
+        if (/almacen_id/i.test(errVenta.message || '')) quitar.push('almacen_id');
+        const reducidas = filas.map((f: any) => {
+          const copia = { ...f };
+          quitar.forEach(k => delete copia[k]);
+          return copia;
+        });
+        ({ error: errVenta } = await sb.from('ventas_cilindros').insert(reducidas));
         if (!errVenta) {
           avisoColumna = true;
-          this.mostrarToast('Venta guardada, pero falta la columna "vendedor" en ventas_cilindros.', 'warning');
+          this.mostrarToast(`Venta guardada, pero falta la columna ${quitar.map(q => '"' + q + '"').join(' y ')} en ventas_cilindros.`, 'warning');
         }
       }
       if (errVenta) {
@@ -601,7 +796,7 @@ export class VentaCilindrosPage implements OnInit {
         compradorNombre: this.comprador.nombre,
         compradorDoc: `${this.comprador.tipoDocumento}: ${this.comprador.numDocumento}`,
         vendedor,
-        items: sel.map(c => ({ serie: c.numeroSerie, gas: c.tipoGas, capacidad: c.capacidad, precio: this.precioDe(c) })),
+        items: sel.map(c => ({ serie: c.numeroSerie, gas: c.tipoGas, capacidad: c.capacidad, capValor: c.capValor, um: c.um, almacen: this.almacenVenta!.nombre, precio: this.precioDe(c) })),
         total: sel.reduce((s, c) => s + (this.precioDe(c) || 0), 0)
       };
 
@@ -717,7 +912,7 @@ export class VentaCilindrosPage implements OnInit {
       compradorNombre: v.comprador,
       compradorDoc: v.compradorDoc,
       vendedor: v.vendedor,
-      items: grupo.map(h => ({ serie: h.serie, gas: h.gas, capacidad: h.capacidad, precio: h.precio })),
+      items: grupo.map(h => ({ serie: h.serie, gas: h.gas, capacidad: h.capacidad, capValor: h.capValor, um: h.um, almacen: h.almacen, precio: h.precio })),
       total: grupo.reduce((s, h) => s + (h.precio || 0), 0)
     };
   }
@@ -834,7 +1029,7 @@ export class VentaCilindrosPage implements OnInit {
         y += 3.6;
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7);
-        const det: string[] = doc.splitTextToSize(`${it.gas} · Cap: ${it.capacidad}`, UW);
+        const det: string[] = doc.splitTextToSize(`${it.almacen} · ${it.gas} · Cap: ${it.capValor} ${it.um} · Qty: 1`, UW);
         doc.text(det, M + 3, y);
         y += det.length * 3.2 + 1.5;
       });
@@ -848,6 +1043,9 @@ export class VentaCilindrosPage implements OnInit {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7);
       doc.text('Gracias por su compra', W / 2, y, { align: 'center' });
+      y += 4;
+      doc.setFont('helvetica', 'bold');
+      doc.text('Documento sin valor tributario.', W / 2, y, { align: 'center' });
       return y + M;
     };
 
@@ -912,32 +1110,44 @@ export class VentaCilindrosPage implements OnInit {
     });
     y += 4;
 
-    // Tabla de cilindros
+    // Tabla de cilindros: Ítem | Almacén | Nro. Serie | Tipo de Gas | Capacidad | U.M | Qty | Precio
     const xPrecio = ANCHO - M - 2;
+    const X = { item: M + 2, alm: M + 12, serie: 64, gas: 94, cap: 130, um: 150, qty: 164 };
     doc.setFillColor(230, 247, 239);
     doc.rect(M, y - 4.5, ANCHO - M * 2, 7, 'F');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.text('N°', M + 2, y);
-    doc.text('Serie', M + 12, y);
-    doc.text('Gas', 66, y);
-    doc.text('Capacidad', 118, y);
+    doc.setFontSize(8.5);
+    doc.text('Ítem', X.item, y);
+    doc.text('Almacén', X.alm, y);
+    doc.text('Nro. Serie', X.serie, y);
+    doc.text('Tipo de Gas', X.gas, y);
+    doc.text('Capacidad', X.cap, y);
+    doc.text('U.M', X.um, y);
+    doc.text('Qty', X.qty, y);
     doc.text('Precio', xPrecio, y, { align: 'right' });
     y += 6;
 
     doc.setFont('helvetica', 'normal');
     v.items.forEach((it, i) => {
-      const lineasGas: string[] = doc.splitTextToSize(it.gas, 48);
-      const alto = Math.max(lineasGas.length * 4.5, 5) + 2;
+      doc.setFontSize(8.5);
+      const lAlm: string[] = doc.splitTextToSize(it.almacen || '-', 35);
+      const lSerie: string[] = doc.splitTextToSize(it.serie, 28);
+      const lGas: string[] = doc.splitTextToSize(it.gas, 33);
+      const alto = Math.max(lAlm.length, lSerie.length, lGas.length, 1) * 4.2 + 2;
       asegurarEspacio(alto);
-      doc.setFontSize(9);
-      doc.text(String(i + 1), M + 2, y);
-      doc.text(it.serie, M + 12, y);
-      doc.text(lineasGas, 66, y);
-      doc.text(it.capacidad, 118, y);
+      doc.text(String(i + 1), X.item, y);
+      doc.text(lAlm, X.alm, y);
+      doc.text(lSerie, X.serie, y);
+      doc.text(lGas, X.gas, y);
+      doc.text(it.capValor, X.cap, y);
+      doc.text(it.um || '-', X.um, y);
+      doc.text('1', X.qty, y);
       doc.text(this.fmtPrecio(it.precio), xPrecio, y, { align: 'right' });
       y += alto;
     });
+    doc.setFontSize(7.5);
+    doc.text('U.M = Unidad de medida · Qty = Cantidad', M + 2, y);
+    y += 3;
 
     // Total
     asegurarEspacio(14);
@@ -950,6 +1160,12 @@ export class VentaCilindrosPage implements OnInit {
     doc.setFontSize(11);
     doc.text(`Cilindros vendidos: ${v.items.length}`, M + 2, y);
     doc.text(`TOTAL: ${this.fmtPrecio(v.total)}`, xPrecio, y, { align: 'right' });
+
+    // Los comprobantes son internos
+    asegurarEspacio(14);
+    y += 14;
+    doc.setFontSize(10);
+    doc.text('Documento sin valor tributario.', ANCHO / 2, y, { align: 'center' });
 
     return doc;
   }
