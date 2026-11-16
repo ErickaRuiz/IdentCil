@@ -1,9 +1,9 @@
 <ion-header class="ion-no-border">
-  <ion-toolbar style="--background: #177c4d; --color: #ffffff;">
+  <ion-toolbar class="barra">
     <ion-buttons slot="start">
       <ion-back-button defaultHref="/home" text=""></ion-back-button>
     </ion-buttons>
-    <ion-title>{{ verHistorial ? 'Historial de transferencias' : 'Transferencia entre almacenes' }}</ion-title>
+    <ion-title>{{ verHistorial ? 'Historial' : 'Transferencia' }}</ion-title>
     <ion-buttons slot="end">
       <button type="button" class="btn-historial" (click)="verHistorial ? cerrarHistorial() : abrirHistorial()">
         <ion-icon [name]="verHistorial ? 'swap-horizontal-outline' : 'time-outline'"></ion-icon>
@@ -13,190 +13,304 @@
   </ion-toolbar>
 </ion-header>
 
-<ion-content class="ion-padding">
+<ion-content class="pagina">
 
-  <!-- Transferencia registrada: reporte -->
-  <div class="card exito" *ngIf="ultima && !verHistorial">
-    <div class="exito-head">
-      <ion-icon name="checkmark-circle"></ion-icon>
-      <div>
-        <h3>Transferencia registrada</h3>
-        <span>{{ ultima.cilindros.length }} cilindro(s) enviados a {{ ultima.destino }}</span>
-      </div>
+  <!-- Encabezado -->
+  <div class="hero">
+    <div class="hero-icono"><ion-icon [name]="verHistorial ? 'time-outline' : 'swap-horizontal-outline'"></ion-icon></div>
+    <div class="hero-texto">
+      <h2>{{ verHistorial ? 'Historial de transferencias' : 'Transferencia entre almacenes' }}</h2>
+      <p>{{ verHistorial ? 'Consulta y descarga los reportes anteriores' : 'Mueve cilindros de un almacén a otro en 4 pasos' }}</p>
     </div>
-    <button type="button" class="btn-reporte" (click)="descargarReporte()" [disabled]="generandoPdf">
-      <ion-spinner *ngIf="generandoPdf" name="crescent"></ion-spinner>
-      <ng-container *ngIf="!generandoPdf">
-        <ion-icon name="document-text-outline"></ion-icon> Descargar reporte PDF
-      </ng-container>
-    </button>
-    <button type="button" class="btn-nueva" (click)="nuevaTransferencia()">
-      <ion-icon name="add-circle-outline"></ion-icon> Nueva transferencia
-    </button>
   </div>
 
-  <ng-container *ngIf="!ultima && !verHistorial">
+  <div class="contenido">
 
-    <!-- 1. Almacén de origen -->
-    <div class="card">
-      <div class="card-head">
-        <div class="card-icon"><ion-icon name="business-outline"></ion-icon></div>
-        <div>
-          <h3>¿De qué almacén los sacas?</h3>
-          <span>Elige el almacén donde están ahora</span>
-        </div>
+    <!-- Transferencia registrada: reporte -->
+    <div class="card exito" *ngIf="ultima && !verHistorial">
+      <div class="exito-head">
+        <div class="exito-check"><ion-icon name="checkmark-circle"></ion-icon></div>
+        <h3>¡Transferencia registrada!</h3>
+        <span>{{ ultima.cilindros.length }} cilindro(s) enviados a <strong>{{ ultima.destino }}</strong></span>
       </div>
 
-      <select [ngModel]="origenId" (ngModelChange)="alCambiarOrigen($event)">
-        <option [ngValue]="null">Seleccionar almacén…</option>
-        <option *ngFor="let a of almacenes" [ngValue]="a.id">{{ a.nombre }}</option>
-      </select>
-    </div>
-
-    <!-- 2. Almacén de destino -->
-    <div class="card">
-      <div class="card-head">
-        <div class="card-icon"><ion-icon name="storefront-outline"></ion-icon></div>
-        <div>
-          <h3>¿A qué almacén los mandas?</h3>
-          <span>Elige el almacén de destino</span>
-        </div>
+      <div class="firmas-estado" *ngIf="ultima.firmaEntrega || ultima.firmaRecibe">
+        <span class="firma-chip firmada" *ngIf="ultima.firmaEntrega">
+          <ion-icon name="checkmark-circle"></ion-icon> Entrega firmado
+        </span>
+        <span class="firma-chip firmada" *ngIf="ultima.firmaRecibe">
+          <ion-icon name="checkmark-circle"></ion-icon> Recibe firmado
+        </span>
       </div>
 
-      <select [(ngModel)]="destinoId">
-        <option [ngValue]="null">Seleccionar almacén…</option>
-        <option *ngFor="let a of almacenesDestino" [ngValue]="a.id">{{ a.nombre }}</option>
-      </select>
-    </div>
-
-    <!-- 3. Cilindros del almacén de origen -->
-    <div class="card">
-      <div class="card-head">
-        <div class="card-icon"><ion-icon name="cube-outline"></ion-icon></div>
-        <div>
-          <h3>Cilindros<ng-container *ngIf="origenId"> en {{ nombreAlmacen(origenId) }}</ng-container></h3>
-          <span>Toca los que quieras mandar (puedes elegir varios)</span>
-        </div>
-      </div>
-
-      <div class="search-row">
-        <div class="search-box">
-          <ion-icon name="search-outline" class="search-icon"></ion-icon>
-          <input type="text" [(ngModel)]="busqueda" name="busqueda" placeholder="Buscar por serie"
-            autocomplete="off" autocapitalize="characters" spellcheck="false" (input)="alEscribir()" />
-          <button type="button" class="btn-limpiar" *ngIf="busqueda" (click)="limpiarBusqueda()">
-            <ion-icon name="close-circle"></ion-icon>
-          </button>
-        </div>
-        <button type="button" class="btn-scan" (click)="abrirEscaner()" [disabled]="!origenId" aria-label="Escanear códigos">
-          <ion-icon name="scan-outline"></ion-icon>
+      <div class="opciones-grid">
+        <button type="button" class="btn-opcion" (click)="verReporteUltima()" [disabled]="generandoPdf">
+          <ion-spinner *ngIf="generandoPdf" name="crescent"></ion-spinner>
+          <ion-icon *ngIf="!generandoPdf" name="eye-outline"></ion-icon> Ver reporte
         </button>
-      </div>
-      <div class="ayuda">Con la cámara puedes escanear varios seguidos; ciérrala para terminar.</div>
-
-      <div class="cargando" *ngIf="buscando"><ion-spinner name="crescent"></ion-spinner></div>
-
-      <div class="lista-vacia" *ngIf="!buscando && resultados.length === 0">
-        {{ origenId ? 'No se encontraron cilindros en este almacén.' : 'Elige primero el almacén de origen.' }}
-      </div>
-
-      <div class="lista-cil" *ngIf="resultados.length > 0">
-        <button type="button" class="fila" *ngFor="let c of resultados" (click)="alternar(c)"
-          [ngClass]="claseGas(c.tipo_gas)" [class.elegido]="estaElegido(c.numero_serie)">
-          <ion-icon class="check" [name]="estaElegido(c.numero_serie) ? 'checkmark-circle' : 'ellipse-outline'"></ion-icon>
-          <div class="fila-info">
-            <strong>{{ c.numero_serie }}</strong>
-            <span>{{ c.tipo_gas || 'NO ESPECIFICADO' }}<ng-container *ngIf="capacidad(c)"> · {{ capacidad(c) }}</ng-container><ng-container *ngIf="c.marca"> · {{ c.marca }}</ng-container></span>
-          </div>
-          <ion-spinner *ngIf="validando.has(c.numero_serie)" name="crescent"></ion-spinner>
+        <button type="button" class="btn-opcion" (click)="descargarReporte()" [disabled]="generandoPdf">
+          <ion-icon name="download-outline"></ion-icon> PDF
         </button>
-        <div class="ayuda" *ngIf="hayMas">Se muestran {{ resultados.length }}. Escribe parte de la serie para acotar.</div>
-      </div>
-    </div>
-
-    <!-- 4. Elegidos -->
-    <div class="card" *ngIf="seleccionados.length > 0">
-      <div class="lista-titulo">{{ seleccionados.length }} cilindro(s) elegido(s)</div>
-
-      <div class="item" *ngFor="let c of seleccionados; let i = index"
-        [ngClass]="claseGas(c.tipo_gas)" [class.conflicto]="destinoId && c.almacenId === destinoId">
-        <div class="item-info">
-          <strong>{{ c.numero_serie }}</strong>
-          <span>{{ c.tipo_gas || 'NO ESPECIFICADO' }}<ng-container *ngIf="capacidad(c)"> · {{ capacidad(c) }}</ng-container> · está en {{ c.almacenNombre }}</span>
-        </div>
-        <button type="button" class="btn-quitar" (click)="quitar(i)" aria-label="Quitar">
-          <ion-icon name="trash-outline"></ion-icon>
+        <button type="button" class="btn-opcion" (click)="imprimirReporte()" [disabled]="generandoPdf">
+          <ion-icon name="print-outline"></ion-icon> Imprimir
+        </button>
+        <button type="button" class="btn-opcion whatsapp" (click)="enviarWhatsapp()">
+          <ion-icon name="logo-whatsapp"></ion-icon> WhatsApp
+        </button>
+        <button type="button" class="btn-opcion correo" (click)="enviarCorreo()">
+          <ion-icon name="mail-outline"></ion-icon> Correo
         </button>
       </div>
 
-      <div class="error" *ngIf="yaEnDestino.length > 0">
-        <ion-icon name="alert-circle"></ion-icon>
-        {{ yaEnDestino.length }} cilindro(s) ya están en {{ nombreAlmacen(destinoId) }}. Quítalos para continuar.
-      </div>
-    </div>
-
-    <!-- 5. Observaciones y confirmar -->
-    <div class="card">
-      <label class="campo">
-        <span class="etiqueta">Observaciones (opcional)</span>
-        <textarea [(ngModel)]="observaciones" rows="2" placeholder="Ej. traslado por falta de espacio"></textarea>
-      </label>
-
-      <div class="resumen" *ngIf="puedeConfirmar">
-        Se enviarán <strong>{{ seleccionados.length }}</strong> cilindro(s) a
-        <strong>{{ nombreAlmacen(destinoId) }}</strong>.
-      </div>
-
-      <button type="button" class="btn-confirmar" (click)="confirmar()" [disabled]="!puedeConfirmar">
-        <ion-spinner *ngIf="guardando" name="crescent"></ion-spinner>
-        <ng-container *ngIf="!guardando">
-          <ion-icon name="swap-horizontal-outline"></ion-icon> Confirmar transferencia
-        </ng-container>
+      <button type="button" class="btn-nueva" (click)="nuevaTransferencia()">
+        <ion-icon name="add-circle-outline"></ion-icon> Nueva transferencia
       </button>
     </div>
 
-  </ng-container>
+    <ng-container *ngIf="!ultima && !verHistorial">
 
-  <!-- Historial de transferencias -->
-  <ng-container *ngIf="verHistorial">
-    <div class="cargando" *ngIf="cargandoHistorial"><ion-spinner name="crescent"></ion-spinner></div>
+      <!-- 1. Almacén de origen -->
+      <div class="card">
+        <div class="card-head">
+          <div class="paso">1</div>
+          <div class="card-titulo">
+            <h3>Almacén de origen</h3>
+            <span>¿De dónde los sacas?</span>
+          </div>
+          <div class="card-icon"><ion-icon name="business-outline"></ion-icon></div>
+        </div>
 
-    <div class="lista-vacia" *ngIf="!cargandoHistorial && historial.length === 0">
-      Aún no hay transferencias registradas.
-    </div>
-
-    <div class="card hist" *ngFor="let h of historial">
-      <div class="hist-top">
-        <div class="hist-info">
-          <strong>N.º {{ ('000000' + h.id).slice(-6) }}</strong>
-          <span class="hist-ruta">{{ origenesDe(h) }} → {{ h.destino }}</span>
-          <span class="hist-meta">
-            {{ h.fecha | date:'dd/MM/yyyy hh:mm a':'-0500' }} · {{ h.cantidad }} cilindro(s)
-          </span>
-          <span class="hist-meta" *ngIf="h.usuario">Por: {{ h.usuario }}</span>
+        <div class="select-wrap">
+          <select [ngModel]="origenId" (ngModelChange)="alCambiarOrigen($event)">
+            <option [ngValue]="null">Seleccionar almacén…</option>
+            <option *ngFor="let a of almacenes" [ngValue]="a.id">{{ a.nombre }}</option>
+          </select>
+          <ion-icon name="chevron-down-outline"></ion-icon>
         </div>
       </div>
 
-      <div class="hist-acciones">
-        <button type="button" class="btn-hist-ver" (click)="verReporteDeHistorial(h)"
-          [disabled]="pdfHistorialId !== null || verPdfId !== null">
-          <ion-spinner *ngIf="verPdfId === h.id" name="crescent"></ion-spinner>
-          <ng-container *ngIf="verPdfId !== h.id">Ver</ng-container>
+      <!-- 2. Almacén de destino -->
+      <div class="card">
+        <div class="card-head">
+          <div class="paso">2</div>
+          <div class="card-titulo">
+            <h3>Almacén de destino</h3>
+            <span>¿A dónde los mandas?</span>
+          </div>
+          <div class="card-icon"><ion-icon name="storefront-outline"></ion-icon></div>
+        </div>
+
+        <div class="select-wrap">
+          <select [(ngModel)]="destinoId">
+            <option [ngValue]="null">Seleccionar almacén…</option>
+            <option *ngFor="let a of almacenesDestino" [ngValue]="a.id">{{ a.nombre }}</option>
+          </select>
+          <ion-icon name="chevron-down-outline"></ion-icon>
+        </div>
+
+        <div class="ruta" *ngIf="origenId && destinoId">
+          <span class="ruta-nodo">{{ nombreAlmacen(origenId) }}</span>
+          <ion-icon name="swap-horizontal-outline"></ion-icon>
+          <span class="ruta-nodo destino">{{ nombreAlmacen(destinoId) }}</span>
+        </div>
+      </div>
+
+      <!-- 3. Cilindros del almacén de origen -->
+      <div class="card">
+        <div class="card-head">
+          <div class="paso">3</div>
+          <div class="card-titulo">
+            <h3>Cilindros<ng-container *ngIf="origenId"> en {{ nombreAlmacen(origenId) }}</ng-container></h3>
+            <span>Toca los que quieras mandar (puedes elegir varios)</span>
+          </div>
+          <div class="card-icon"><ion-icon name="cube-outline"></ion-icon></div>
+        </div>
+
+        <div class="search-row">
+          <div class="search-box">
+            <ion-icon name="search-outline" class="search-icon"></ion-icon>
+            <input type="text" [(ngModel)]="busqueda" name="busqueda" placeholder="Buscar por serie"
+              autocomplete="off" autocapitalize="characters" spellcheck="false" (input)="alEscribir()" />
+            <button type="button" class="btn-limpiar" *ngIf="busqueda" (click)="limpiarBusqueda()">
+              <ion-icon name="close-circle"></ion-icon>
+            </button>
+          </div>
+          <button type="button" class="btn-scan" (click)="abrirEscaner()" [disabled]="!origenId" aria-label="Escanear códigos">
+            <ion-icon name="scan-outline"></ion-icon>
+          </button>
+        </div>
+        <div class="ayuda">Con la cámara puedes escanear varios seguidos; ciérrala para terminar.</div>
+
+        <div class="cargando" *ngIf="buscando"><ion-spinner name="crescent"></ion-spinner></div>
+
+        <div class="lista-vacia" *ngIf="!buscando && resultados.length === 0">
+          <ion-icon name="cube-outline"></ion-icon>
+          <span>{{ origenId ? 'No se encontraron cilindros en este almacén.' : 'Elige primero el almacén de origen.' }}</span>
+        </div>
+
+        <div class="lista-cil" *ngIf="resultados.length > 0">
+          <button type="button" class="fila" *ngFor="let c of resultados" (click)="alternar(c)"
+            [ngClass]="claseGas(c.tipo_gas)" [class.elegido]="estaElegido(c.numero_serie)">
+            <ion-icon class="check" [name]="estaElegido(c.numero_serie) ? 'checkmark-circle' : 'ellipse-outline'"></ion-icon>
+            <div class="fila-info">
+              <strong>{{ c.numero_serie }}</strong>
+              <span>{{ c.tipo_gas || 'NO ESPECIFICADO' }}<ng-container *ngIf="capacidad(c)"> · {{ capacidad(c) }}</ng-container><ng-container *ngIf="c.marca"> · {{ c.marca }}</ng-container></span>
+            </div>
+            <ion-spinner *ngIf="validando.has(c.numero_serie)" name="crescent"></ion-spinner>
+          </button>
+          <div class="ayuda" *ngIf="hayMas">Se muestran {{ resultados.length }}. Escribe parte de la serie para acotar.</div>
+        </div>
+      </div>
+
+      <!-- Elegidos -->
+      <div class="card" *ngIf="seleccionados.length > 0">
+        <div class="lista-titulo">
+          <span>Cilindros elegidos</span>
+          <b>{{ seleccionados.length }}</b>
+        </div>
+
+        <div class="item" *ngFor="let c of seleccionados; let i = index"
+          [ngClass]="claseGas(c.tipo_gas)" [class.conflicto]="destinoId && c.almacenId === destinoId">
+          <div class="item-info">
+            <strong>{{ c.numero_serie }}</strong>
+            <span>{{ c.tipo_gas || 'NO ESPECIFICADO' }}<ng-container *ngIf="capacidad(c)"> · {{ capacidad(c) }}</ng-container> · está en {{ c.almacenNombre }}</span>
+          </div>
+          <button type="button" class="btn-quitar" (click)="quitar(i)" aria-label="Quitar">
+            <ion-icon name="trash-outline"></ion-icon>
+          </button>
+        </div>
+
+        <div class="error" *ngIf="yaEnDestino.length > 0">
+          <ion-icon name="alert-circle"></ion-icon>
+          <span>{{ yaEnDestino.length }} cilindro(s) ya están en {{ nombreAlmacen(destinoId) }}. Quítalos para continuar.</span>
+        </div>
+      </div>
+
+      <!-- 4. Observaciones y confirmar -->
+      <div class="card">
+        <div class="card-head">
+          <div class="paso">4</div>
+          <div class="card-titulo">
+            <h3>Confirmar</h3>
+            <span>Agrega una nota si lo necesitas</span>
+          </div>
+        </div>
+
+        <label class="campo">
+          <span class="etiqueta">Observaciones (opcional)</span>
+          <textarea [(ngModel)]="observaciones" rows="2" placeholder="Ej. traslado por falta de espacio"></textarea>
+        </label>
+
+        <div class="resumen" *ngIf="puedeConfirmar">
+          <ion-icon name="checkmark-circle"></ion-icon>
+          <span>Se enviarán <strong>{{ seleccionados.length }}</strong> cilindro(s) a
+          <strong>{{ nombreAlmacen(destinoId) }}</strong>.</span>
+        </div>
+
+        <button type="button" class="btn-confirmar" (click)="confirmar()" [disabled]="!puedeConfirmar">
+          <ion-spinner *ngIf="guardando" name="crescent"></ion-spinner>
+          <ng-container *ngIf="!guardando">
+            <ion-icon name="swap-horizontal-outline"></ion-icon> Confirmar transferencia
+          </ng-container>
         </button>
       </div>
-    </div>
-  </ng-container>
+
+    </ng-container>
+
+    <!-- Historial de transferencias -->
+    <ng-container *ngIf="verHistorial">
+      <div class="cargando" *ngIf="cargandoHistorial"><ion-spinner name="crescent"></ion-spinner></div>
+
+      <div class="card lista-vacia grande" *ngIf="!cargandoHistorial && historial.length === 0">
+        <ion-icon name="time-outline"></ion-icon>
+        <span>Aún no hay transferencias registradas.</span>
+      </div>
+
+      <div class="card hist" *ngFor="let h of historial">
+        <div class="hist-top">
+          <div class="hist-num">
+            <ion-icon name="swap-horizontal-outline"></ion-icon>
+          </div>
+          <div class="hist-info">
+            <strong>N.º {{ ('000000' + h.id).slice(-6) }}</strong>
+            <span class="hist-ruta">{{ origenesDe(h) }} → {{ h.destino }}</span>
+            <span class="hist-meta">
+              {{ h.fecha | date:'dd/MM/yyyy hh:mm a':'-0500' }}
+            </span>
+            <span class="hist-meta" *ngIf="h.usuario">Por: {{ h.usuario }}</span>
+          </div>
+          <span class="hist-cant">{{ h.cantidad }}<small>cil.</small></span>
+        </div>
+
+        <div class="hist-acciones">
+          <button type="button" class="btn-hist-ver" (click)="verReporteDeHistorial(h)"
+            [disabled]="pdfHistorialId !== null || verPdfId !== null">
+            <ion-spinner *ngIf="verPdfId === h.id" name="crescent"></ion-spinner>
+            <ng-container *ngIf="verPdfId !== h.id"><ion-icon name="eye-outline"></ion-icon> Ver reporte</ng-container>
+          </button>
+        </div>
+      </div>
+    </ng-container>
+
+  </div>
 </ion-content>
 
 <!-- Vista previa del PDF -->
 <div class="vista-pdf" *ngIf="vistaPaginas">
   <div class="vista-pdf-barra">
     <button type="button" class="vista-btn" (click)="cerrarVistaPdf()">Cerrar</button>
-    <span>Transferencia N.º {{ vistaPdfItem ? ('000000' + vistaPdfItem.id).slice(-6) : '' }}</span>
-    <button type="button" class="vista-btn vista-btn-pdf" *ngIf="vistaPdfItem"
-      (click)="descargarDeHistorial(vistaPdfItem)" [disabled]="pdfHistorialId !== null">Descargar</button>
+    <span>Transferencia N.º {{ vistaPdfItem ? ('000000' + vistaPdfItem.id).slice(-6) : numeroUltima }}</span>
+    <button type="button" class="vista-btn vista-btn-pdf" (click)="descargarVista()"
+      [disabled]="pdfHistorialId !== null || generandoPdf">Descargar</button>
   </div>
   <div class="vista-pdf-paginas">
     <img class="vista-pdf-pagina" *ngFor="let p of vistaPaginas" [src]="p" alt="Página del reporte" />
   </div>
 </div>
+
+<!-- Modal: firma digital para validar la transferencia -->
+<ion-modal [isOpen]="modalFirmaAbierta" [backdropDismiss]="false" (didPresent)="prepararCanvasFirma()"
+  (didDismiss)="alCerrarseModalFirma()">
+  <ng-template>
+    <ion-header class="ion-no-border">
+      <ion-toolbar class="barra">
+        <ion-title style="font-weight: 800; font-size: 1.05rem;">
+          {{ firmaPaso === 'entrega' ? 'Firma de quien entrega' : 'Firma de quien recibe' }}
+        </ion-title>
+      </ion-toolbar>
+    </ion-header>
+
+    <ion-content style="--background: #f1f5f4;">
+      <div class="firma-contenido">
+        <div class="firma-pasos">
+          <span [class.activo]="firmaPaso === 'entrega'">1 · Entrega</span>
+          <span [class.activo]="firmaPaso === 'recibe'">2 · Recibe</span>
+        </div>
+
+        <p class="firma-intro">
+          {{ firmaPaso === 'entrega'
+            ? 'Quien entrega los cilindros confirma la transferencia firmando en la pantalla.'
+            : 'Quien recibe los cilindros confirma la transferencia firmando en la pantalla.' }}
+        </p>
+
+        <div class="firma-resumen">
+          <div><strong>Origen:</strong> {{ resumenFirma.origen }}</div>
+          <div><strong>Destino:</strong> {{ resumenFirma.destino }}</div>
+          <div><strong>Cilindros ({{ resumenFirma.cantidad }}):</strong> {{ resumenFirma.series }}</div>
+        </div>
+
+        <canvas id="canvasFirma" class="firma-canvas" width="700" height="280" (pointerdown)="iniciarTrazo($event)"
+          (pointermove)="trazar($event)" (pointerup)="terminarTrazo()" (pointercancel)="terminarTrazo()"></canvas>
+        <p class="firma-hint">Firma con el dedo dentro del recuadro.</p>
+
+        <div class="firma-acciones">
+          <ion-button fill="outline" (click)="limpiarFirma()">Borrar</ion-button>
+          <ion-button [disabled]="!hayFirma" (click)="confirmarFirma()"
+            style="--background: #177c4d; --color: #ffffff;">
+            Confirmar firma
+          </ion-button>
+        </div>
+      </div>
+    </ion-content>
+  </ng-template>
+</ion-modal>

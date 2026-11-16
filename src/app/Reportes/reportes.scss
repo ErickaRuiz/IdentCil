@@ -498,16 +498,119 @@ ion-searchbar {
 }
 
 .resumen {
+  margin-bottom: 12px;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.kpi {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px;
-  margin-bottom: 12px;
+  align-items: center;
+  padding: 8px 4px;
   background: #e6f7ef;
   border-radius: 10px;
-  font-size: 0.78rem;
+  text-align: center;
+
+  strong {
+    font-size: 1.3rem;
+    line-height: 1.1;
+    color: #15803d;
+  }
+
+  span {
+    margin-top: 2px;
+    font-size: 0.62rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    color: #4b6b5a;
+  }
+
+  &.kpi-alerta {
+    background: #fee2e2;
+    strong { color: #dc2626; }
+    span { color: #991b1b; }
+  }
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.chip {
+  padding: 3px 9px;
+  background: #fff;
+  border: 1px solid #cdeedd;
+  border-radius: 999px;
+  font-size: 0.7rem;
   font-weight: 700;
   color: #15803d;
+
+  b { color: #0f172a; margin-right: 2px; }
+}
+
+.detalle {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+
+  summary {
+    padding: 9px 12px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #15803d;
+    cursor: pointer;
+    list-style: none;
+
+    &::-webkit-details-marker { display: none; }
+    &::after { content: '▾'; float: right; transition: transform 0.2s; }
+  }
+
+  &[open] summary::after { transform: rotate(180deg); }
+}
+
+.det-lista {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 0 12px 8px;
+}
+
+.det-fila {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid #e8edf3;
+
+  .det-nombre {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+
+    span { font-size: 0.74rem; font-weight: 700; color: #0f172a; }
+    small { font-size: 0.65rem; color: #64748b; }
+  }
+
+  b {
+    flex-shrink: 0;
+    min-width: 26px;
+    padding: 2px 8px;
+    background: #e6f7ef;
+    border-radius: 999px;
+    text-align: center;
+    font-size: 0.72rem;
+    color: #15803d;
+  }
 }
 
 /* Vista previa en tarjetas */

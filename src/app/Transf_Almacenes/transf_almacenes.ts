@@ -10,7 +10,9 @@ import {
   IonTitle,
   IonContent,
   IonIcon,
-  IonSpinner
+  IonSpinner,
+  IonModal,
+  IonButton
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import {
@@ -28,7 +30,12 @@ import {
   alertCircle,
   businessOutline,
   timeOutline,
-  chevronDownOutline
+  chevronDownOutline,
+  eyeOutline,
+  printOutline,
+  logoWhatsapp,
+  mailOutline,
+  downloadOutline
 } from 'ionicons/icons';
 import { BarcodeScanner } from '@capacitor-mlkit/barcode-scanning';
 import { Capacitor } from '@capacitor/core';
@@ -59,6 +66,8 @@ interface DatosReporte {
   usuario: string | null;
   observaciones: string | null;
   cilindros: { numero_serie: string; tipo_gas: string | null; marca: string | null; origen: string }[];
+  firmaEntrega?: string | null;   // firma en pantalla de quien entrega (imagen PNG)
+  firmaRecibe?: string | null;    // firma en pantalla de quien recibe (imagen PNG)
 }
 
 interface HistorialItem {
@@ -69,6 +78,8 @@ interface HistorialItem {
   observaciones: string | null;
   cantidad: number;
   cilindros: { numero_serie: string; origen: string }[];
+  firmaEntrega?: string | null;
+  firmaRecibe?: string | null;
 }
 
 // Ruta del logo de la empresa (src/assets/icon/logo_ele.png)
@@ -92,7 +103,9 @@ const LIMITE_LISTA = 40;
     IonTitle,
     IonContent,
     IonIcon,
-    IonSpinner
+    IonSpinner,
+    IonModal,
+    IonButton
   ]
 })
 export class TransfAlmacenesPage {
@@ -131,6 +144,14 @@ export class TransfAlmacenesPage {
   vistaPaginas: string[] | null = null;   // páginas del reporte como imágenes (se ven igual en el celular)
   vistaPdfItem: HistorialItem | null = null;
 
+  // Firma digital en pantalla (igual que en Recojo): primero quien entrega y luego quien recibe
+  modalFirmaAbierta = false;
+  firmaPaso: 'entrega' | 'recibe' = 'entrega';
+  hayFirma = false;
+  private canvasFirma: HTMLCanvasElement | null = null;
+  private dibujando = false;
+  private resolverFirma: ((firma: string | null) => void) | null = null;
+
   constructor(
     private supabaseService: SupabaseService,
     private toastController: ToastController,
@@ -140,7 +161,8 @@ export class TransfAlmacenesPage {
       swapHorizontalOutline, scanOutline, searchOutline, closeCircle, trashOutline,
       cubeOutline, checkmarkCircle, ellipseOutline, storefrontOutline,
       documentTextOutline, addCircleOutline, alertCircle, businessOutline,
-      timeOutline, chevronDownOutline
+      timeOutline, chevronDownOutline, eyeOutline, printOutline, logoWhatsapp,
+      mailOutline, downloadOutline
     });
   }
 
@@ -434,6 +456,20 @@ export class TransfAlmacenesPage {
   async confirmar() {
     if (!this.puedeConfirmar) return;
 
+    // Igual que en Recojo: antes de registrar se pide la firma en pantalla (entrega y recibe).
+    // Si se cancela alguna, no se registra nada.
+    const firmaEntrega = await this.pedirFirma('entrega');
+    if (!firmaEntrega) {
+      this.mostrarToast('Sin la firma de quien entrega no se registra la transferencia.', 'warning');
+      return;
+    }
+    await new Promise(r => setTimeout(r, 450));   // deja cerrar el primer cuadro de firma
+    const firmaRecibe = await this.pedirFirma('recibe');
+    if (!firmaRecibe) {
+      this.mostrarToast('Sin la firma de quien recibe no se registra la transferencia.', 'warning');
+      return;
+    }
+
     this.guardando = true;
     this.cdr.detectChanges();
 
@@ -442,21 +478,30 @@ export class TransfAlmacenesPage {
     const lista = [...this.seleccionados];
 
     try {
-      const { data, error } = await this.supabaseService.supabase
-        .from('transferencias_almacenes')
-        .insert({
-          almacen_destino_id: Number(this.destinoId),
-          cilindros_transferidos: lista.map(c => ({
-            numero_serie: c.numero_serie,
-            almacen_origen_id: c.almacenId,
-            registrado_por: quien
-          })),
-          cantidad: lista.length,
-          observaciones: this.observaciones.trim() || null,
-          usuario_email: email
-        })
-        .select('id, created_at')
-        .single();
+      const sb = this.supabaseService.supabase;
+      const fila: any = {
+        almacen_destino_id: Number(this.destinoId),
+        cilindros_transferidos: lista.map(c => ({
+          numero_serie: c.numero_serie,
+          almacen_origen_id: c.almacenId,
+          registrado_por: quien
+        })),
+        cantidad: lista.length,
+        observaciones: this.observaciones.trim() || null,
+        usuario_email: email,
+        firma_entrega: firmaEntrega,
+        firma_recibe: firmaRecibe
+      };
+      let res: any = await sb.from('transferencias_almacenes').insert(fila).select('id, created_at').single();
+      if (res.error && /firma/i.test(res.error.message || '')) {
+        // Faltan las columnas de firma: la transferencia se guarda igual (la firma sale solo en este reporte)
+        const { firma_entrega, firma_recibe, ...sinFirma } = fila;
+        res = await sb.from('transferencias_almacenes').insert(sinFirma).select('id, created_at').single();
+        if (!res.error) {
+          this.mostrarToast('Transferencia guardada, pero faltan las columnas firma_entrega y firma_recibe en transferencias_almacenes.', 'warning');
+        }
+      }
+      const { data, error } = res;
       if (error) throw error;
 
       this.ultima = {
@@ -465,6 +510,8 @@ export class TransfAlmacenesPage {
         destino: this.nombreAlmacen(this.destinoId),
         usuario: quien,
         observaciones: this.observaciones.trim() || null,
+        firmaEntrega,
+        firmaRecibe,
         cilindros: lista.map(c => ({
           numero_serie: c.numero_serie,
           tipo_gas: c.tipo_gas,
@@ -531,7 +578,7 @@ export class TransfAlmacenesPage {
 
       const { data, error } = await this.supabaseService.supabase
         .from('transferencias_almacenes')
-        .select('id, almacen_destino_id, cilindros_transferidos, cantidad, observaciones, usuario_email, created_at')
+        .select('*')
         .order('created_at', { ascending: false })
         .limit(200);
       if (error) throw error;
@@ -553,6 +600,8 @@ export class TransfAlmacenesPage {
             || f.usuario_email || null,
           observaciones: f.observaciones || null,
           cantidad: f.cantidad ?? lista.length,
+          firmaEntrega: f.firma_entrega || null,
+          firmaRecibe: f.firma_recibe || null,
           cilindros: lista.map((c: any) => ({
             numero_serie: String(c?.numero_serie ?? ''),
             origen: this.nombreAlmacen(c?.almacen_origen_id) || '-'
@@ -595,6 +644,8 @@ export class TransfAlmacenesPage {
       destino: h.destino,
       usuario: h.usuario,
       observaciones: h.observaciones,
+      firmaEntrega: h.firmaEntrega,
+      firmaRecibe: h.firmaRecibe,
       cilindros: h.cilindros.map(c => {
         const d = detalles.get(normalizarSerie(c.numero_serie));
         return { numero_serie: c.numero_serie, tipo_gas: d?.tipo_gas ?? null, marca: d?.marca ?? null, origen: c.origen };
@@ -616,6 +667,202 @@ export class TransfAlmacenesPage {
       this.pdfHistorialId = null;
       this.cdr.detectChanges();
     }
+  }
+
+  // =====================================================
+  //        OPCIONES DE LA TRANSFERENCIA REGISTRADA
+  // =====================================================
+  get numeroUltima(): string {
+    return this.ultima && this.ultima.id !== null ? String(this.ultima.id).padStart(6, '0') : '-';
+  }
+
+  /** Vista previa del reporte recién registrado (con las firmas). */
+  async verReporteUltima() {
+    if (!this.ultima || this.generandoPdf) return;
+    this.generandoPdf = true;
+    this.cdr.detectChanges();
+    try {
+      const doc = await this.generarPdf(this.ultima);
+      const paginas = await this.pdfAImagenes(doc.output('arraybuffer'));
+      this.liberarVista();
+      this.vistaPaginas = paginas;
+    } catch (err: any) {
+      this.mostrarToast('No se pudo generar el reporte: ' + (err?.message || err), 'danger');
+    } finally {
+      this.generandoPdf = false;
+      this.cdr.detectChanges();
+    }
+  }
+
+  /** Botón "Descargar" de la vista previa: sirve para el historial y para la transferencia recién hecha. */
+  async descargarVista() {
+    if (this.vistaPdfItem) await this.descargarDeHistorial(this.vistaPdfItem);
+    else await this.descargarReporte();
+  }
+
+  async imprimirReporte() {
+    if (!this.ultima || this.generandoPdf) return;
+    this.generandoPdf = true;
+    this.cdr.detectChanges();
+    try {
+      const doc = await this.generarPdf(this.ultima);
+      if (Capacitor.isNativePlatform()) {
+        // En el celular el menú de compartir incluye "Imprimir"
+        await this.guardarPdf(doc, `Transferencia_${this.numeroUltima}.pdf`);
+      } else {
+        const url = String(doc.output('bloburl'));
+        const iframe = document.createElement('iframe');
+        iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+        iframe.src = url;
+        iframe.onload = () => {
+          try {
+            iframe.contentWindow?.focus();
+            iframe.contentWindow?.print();
+          } catch {
+            window.open(url, '_blank');
+          }
+        };
+        document.body.appendChild(iframe);
+        setTimeout(() => iframe.remove(), 120000);
+      }
+    } catch (err: any) {
+      const msg = String(err?.message || err || '');
+      if (!/cancel/i.test(msg)) this.mostrarToast('No se pudo imprimir el reporte: ' + msg, 'danger');
+    } finally {
+      this.generandoPdf = false;
+      this.cdr.detectChanges();
+    }
+  }
+
+  /** Resumen de la transferencia para enviarlo por WhatsApp o correo. */
+  private textoResumen(): string {
+    const u = this.ultima;
+    if (!u) return '';
+    const fecha = u.fecha.toLocaleString('es-PE', { timeZone: 'America/Lima', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
+    const origenes = Array.from(new Set(u.cilindros.map(c => c.origen).filter(x => !!x)));
+    const lineas = [
+      `TRANSFERENCIA ENTRE ALMACENES N.º ${this.numeroUltima}`,
+      'ELECTRAMETAL NORPERÚ S.A.C.',
+      `Fecha: ${fecha}`,
+      `Origen: ${origenes.join(', ') || '-'}  →  Destino: ${u.destino}`,
+      `Cilindros (${u.cilindros.length}):`,
+      ...u.cilindros.map((c, i) => `${i + 1}. ${c.numero_serie} · ${c.tipo_gas || 'NO ESPECIFICADO'}`),
+      `Registrado por: ${u.usuario || '-'}`
+    ];
+    if (u.observaciones) lineas.push(`Observaciones: ${u.observaciones}`);
+    lineas.push(`Firmas: entrega ${u.firmaEntrega ? 'sí' : 'no'} · recibe ${u.firmaRecibe ? 'sí' : 'no'}`);
+    return lineas.join('\n');
+  }
+
+  enviarWhatsapp() {
+    if (!this.ultima) return;
+    window.open('https://wa.me/?text=' + encodeURIComponent(this.textoResumen()), '_blank');
+  }
+
+  enviarCorreo() {
+    if (!this.ultima) return;
+    const asunto = `Transferencia entre almacenes N.º ${this.numeroUltima} - ELECTRAMETAL`;
+    window.location.href = `mailto:?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(this.textoResumen())}`;
+  }
+
+  // =====================================================
+  //            FIRMA DIGITAL EN PANTALLA
+  // =====================================================
+
+  /** Datos de la transferencia que se muestran en el cuadro de firma. */
+  get resumenFirma(): { origen: string; destino: string; series: string; cantidad: number } {
+    const origenes = Array.from(new Set(this.seleccionados.map(c => c.almacenNombre).filter(x => !!x)));
+    return {
+      origen: origenes.join(', ') || '-',
+      destino: this.nombreAlmacen(this.destinoId) || '-',
+      series: this.seleccionados.map(c => c.numero_serie).join(', '),
+      cantidad: this.seleccionados.length
+    };
+  }
+
+  pedirFirma(paso: 'entrega' | 'recibe'): Promise<string | null> {
+    this.firmaPaso = paso;
+    this.hayFirma = false;
+    return new Promise(resolve => {
+      this.resolverFirma = resolve;
+      this.modalFirmaAbierta = true;
+      this.cdr.detectChanges();
+    });
+  }
+
+  prepararCanvasFirma() {
+    this.canvasFirma = document.getElementById('canvasFirma') as HTMLCanvasElement | null;
+    this.limpiarFirma();
+  }
+
+  limpiarFirma() {
+    const c = this.canvasFirma;
+    const ctx = c?.getContext('2d');
+    if (!c || !ctx) return;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    this.hayFirma = false;
+  }
+
+  private puntoDeFirma(ev: PointerEvent) {
+    const c = this.canvasFirma!;
+    const r = c.getBoundingClientRect();
+    return {
+      x: (ev.clientX - r.left) * (c.width / r.width),
+      y: (ev.clientY - r.top) * (c.height / r.height)
+    };
+  }
+
+  iniciarTrazo(ev: PointerEvent) {
+    const ctx = this.canvasFirma?.getContext('2d');
+    if (!this.canvasFirma || !ctx) return;
+    ev.preventDefault();
+    this.canvasFirma.setPointerCapture?.(ev.pointerId);
+
+    const p = this.puntoDeFirma(ev);
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x + 0.1, p.y + 0.1);
+    ctx.stroke();
+
+    this.dibujando = true;
+    this.hayFirma = true;
+  }
+
+  trazar(ev: PointerEvent) {
+    const ctx = this.canvasFirma?.getContext('2d');
+    if (!this.dibujando || !this.canvasFirma || !ctx) return;
+    ev.preventDefault();
+    const p = this.puntoDeFirma(ev);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  }
+
+  terminarTrazo() {
+    this.dibujando = false;
+  }
+
+  confirmarFirma() {
+    if (!this.canvasFirma || !this.hayFirma) return;
+    this.cerrarModalFirma(this.canvasFirma.toDataURL('image/png'));
+  }
+
+  private cerrarModalFirma(firma: string | null) {
+    const resolver = this.resolverFirma;
+    this.resolverFirma = null;
+    this.modalFirmaAbierta = false;
+    this.dibujando = false;
+    this.cdr.detectChanges();
+    resolver?.(firma);
+  }
+
+  alCerrarseModalFirma() {
+    if (this.resolverFirma) this.cerrarModalFirma(null);
+    this.modalFirmaAbierta = false;
   }
 
   // Muestra en pantalla cómo se ve el PDF de esa transferencia
@@ -656,7 +903,8 @@ export class TransfAlmacenesPage {
 
     const pdf = await pdfjs.getDocument({ data: new Uint8Array(datos) }).promise;
     const paginas: string[] = [];
-    const pxPantalla = window.innerWidth * Math.min(window.devicePixelRatio || 1, 3);
+    // Resolución alta para que el texto se vea nítido (mínimo 1600 px de ancho, también en computadora)
+    const pxPantalla = Math.min(Math.max(window.innerWidth * Math.min(window.devicePixelRatio || 1, 3) * 1.5, 1600), 2400);
 
     for (let n = 1; n <= pdf.numPages; n++) {
       const pagina = await pdf.getPage(n);
@@ -666,7 +914,7 @@ export class TransfAlmacenesPage {
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
       await pagina.render({ canvasContext: canvas.getContext('2d')!, viewport }).promise;
-      paginas.push(canvas.toDataURL('image/jpeg', 0.92));
+      paginas.push(canvas.toDataURL('image/jpeg', 0.95));
     }
     return paginas;
   }
@@ -942,6 +1190,10 @@ export class TransfAlmacenesPage {
     const fW = 62;
     doc.line(margen + 8, yFirma, margen + 8 + fW, yFirma);
     doc.line(ancho - margen - 8 - fW, yFirma, ancho - margen - 8, yFirma);
+    // Firmas hechas en pantalla (si las hay), sobre su línea
+    const firmaW = 44, firmaH = 22;
+    if (datos.firmaEntrega) doc.addImage(datos.firmaEntrega, 'PNG', margen + 8 + (fW - firmaW) / 2, yFirma - firmaH - 1, firmaW, firmaH);
+    if (datos.firmaRecibe) doc.addImage(datos.firmaRecibe, 'PNG', ancho - margen - 8 - fW + (fW - firmaW) / 2, yFirma - firmaH - 1, firmaW, firmaH);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(...GRIS);

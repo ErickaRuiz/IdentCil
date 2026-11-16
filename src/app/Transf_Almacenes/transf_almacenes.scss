@@ -1,59 +1,169 @@
 $verde: #177c4d;
+$verde-oscuro: #0e5535;
+$verde-claro: #e8f6ef;
 $morado: #7c3aed;
+$texto: #1e293b;
+$gris: #64748b;
+$linea: #e5eaf0;
+$sombra: 0 6px 18px rgba(15, 40, 30, 0.07);
 
+// ---------- Barra superior y fondo ----------
+.barra {
+  --background: linear-gradient(135deg, #{$verde-oscuro} 0%, #{$verde} 100%);
+  --color: #ffffff;
+  padding: 0 4px;
+}
+
+.pagina {
+  --background: #f1f5f4;
+}
+
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.4rem 1.1rem 3.2rem;
+  background: linear-gradient(135deg, $verde-oscuro 0%, $verde 100%);
+  color: #fff;
+  border-radius: 0 0 28px 28px;
+
+  .hero-icono {
+    width: 52px;
+    height: 52px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.18);
+    backdrop-filter: blur(6px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    ion-icon { font-size: 1.8rem; }
+  }
+
+  h2 { margin: 0; font-size: 1.15rem; font-weight: 800; letter-spacing: 0.2px; }
+  p { margin: 2px 0 0; font-size: 0.78rem; opacity: 0.85; }
+}
+
+.contenido {
+  margin-top: -2.4rem;
+  padding: 0 0.9rem 2rem;
+}
+
+// ---------- Tarjetas ----------
 .card {
   background: #fff;
-  border-radius: 14px;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.06);
-  padding: 1rem;
-  margin-bottom: 1rem;
+  border-radius: 20px;
+  box-shadow: $sombra;
+  padding: 1.1rem;
+  margin-bottom: 0.9rem;
+  border: 1px solid rgba(226, 232, 240, 0.7);
 }
 
 .card-head {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  margin-bottom: 0.9rem;
+  gap: 0.7rem;
+  margin-bottom: 0.95rem;
 
-  h3 { margin: 0; font-size: 1rem; font-weight: 700; color: #2c3e50; }
-  span { font-size: 0.75rem; color: #7f8c8d; }
+  .card-titulo { flex: 1; min-width: 0; }
+  h3 { margin: 0; font-size: 1rem; font-weight: 800; color: $texto; }
+  span { font-size: 0.75rem; color: $gris; }
+}
+
+.paso {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, $verde 0%, #22a06b 100%);
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 3px 8px rgba(23, 124, 77, 0.35);
 }
 
 .card-icon {
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   border-radius: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(124, 58, 237, 0.12);
-  color: $morado;
+  background: $verde-claro;
+  color: $verde;
   flex-shrink: 0;
 
-  ion-icon { font-size: 1.5rem; }
+  ion-icon { font-size: 1.35rem; }
 }
 
+// ---------- Campos ----------
 select,
 textarea {
   width: 100%;
   box-sizing: border-box;
-  padding: 0.75rem;
-  border: 1px solid #dfe6e9;
-  border-radius: 10px;
+  padding: 0.85rem 0.9rem;
+  border: 1.5px solid $linea;
+  border-radius: 14px;
   font-size: 0.95rem;
-  background: #f8f9fa;
-  color: #2c3e50;
+  background: #f8fafc;
+  color: $texto;
   font-family: inherit;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
 
-  &:focus { outline: none; border-color: $verde; }
+  &:focus {
+    outline: none;
+    border-color: $verde;
+    background: #fff;
+    box-shadow: 0 0 0 4px rgba(23, 124, 77, 0.12);
+  }
+}
+
+.select-wrap {
+  position: relative;
+
+  select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 2.4rem;
+    font-weight: 600;
+  }
+
+  ion-icon {
+    position: absolute;
+    right: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: $gris;
+    pointer-events: none;
+  }
+}
+
+.ruta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+  padding: 0.6rem;
+  border-radius: 14px;
+  background: $verde-claro;
+  font-size: 0.8rem;
+  font-weight: 700;
+
+  .ruta-nodo { color: $texto; text-align: center; }
+  .ruta-nodo.destino { color: $verde; }
+  ion-icon { color: $verde; font-size: 1.2rem; flex-shrink: 0; }
 }
 
 .campo .etiqueta {
   display: block;
   font-size: 0.75rem;
-  font-weight: 600;
-  color: #7f8c8d;
-  margin-bottom: 4px;
+  font-weight: 700;
+  color: $gris;
+  margin-bottom: 6px;
 }
 
 // ---------- Búsqueda ----------
@@ -68,75 +178,97 @@ textarea {
 
   .search-icon {
     position: absolute;
-    left: 10px;
+    left: 12px;
     top: 50%;
     transform: translateY(-50%);
-    color: #95a5a6;
+    color: #94a3b8;
   }
 
   input {
     width: 100%;
     box-sizing: border-box;
-    padding: 0.75rem 2.2rem;
-    border: 1px solid #dfe6e9;
-    border-radius: 10px;
+    padding: 0.8rem 2.4rem;
+    border: 1.5px solid $linea;
+    border-radius: 14px;
     font-size: 0.95rem;
-    background: #f8f9fa;
+    background: #f8fafc;
     text-transform: uppercase;
+    transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
 
-    &:focus { outline: none; border-color: $verde; }
+    &:focus {
+      outline: none;
+      border-color: $verde;
+      background: #fff;
+      box-shadow: 0 0 0 4px rgba(23, 124, 77, 0.12);
+    }
   }
 
   .btn-limpiar {
     position: absolute;
-    right: 6px;
+    right: 8px;
     top: 50%;
     transform: translateY(-50%);
     background: none;
     border: none;
-    color: #b2bec3;
-    font-size: 1.2rem;
+    color: #b6c0cc;
+    font-size: 1.25rem;
     display: flex;
   }
 }
 
 .btn-scan {
-  width: 48px;
+  width: 50px;
   border: none;
-  border-radius: 10px;
-  background: $verde;
+  border-radius: 14px;
+  background: linear-gradient(135deg, $verde 0%, #22a06b 100%);
   color: #fff;
-  font-size: 1.5rem;
+  font-size: 1.55rem;
   display: flex;
   align-items: center;
   justify-content: center;
+  box-shadow: 0 4px 10px rgba(23, 124, 77, 0.3);
+
+  &:active { transform: scale(0.95); }
+  &:disabled { opacity: 0.45; box-shadow: none; }
 }
 
 .ayuda {
-  margin-top: 0.5rem;
+  margin-top: 0.55rem;
   font-size: 0.7rem;
-  color: #95a5a6;
+  color: #94a3b8;
 }
 
 .cargando {
   display: flex;
   justify-content: center;
-  padding: 0.8rem;
+  padding: 1rem;
   ion-spinner { color: $verde; }
 }
 
 .lista-vacia {
-  margin-top: 0.8rem;
+  margin-top: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
   text-align: center;
   font-size: 0.8rem;
-  color: #95a5a6;
+  color: #94a3b8;
+
+  ion-icon { font-size: 2rem; color: #cbd5e1; }
+
+  &.grande {
+    padding: 2rem 1rem;
+    ion-icon { font-size: 2.8rem; }
+  }
 }
 
-// ---------- Lista de cilindros registrados ----------
+// ---------- Lista de cilindros ----------
 .lista-cil {
-  margin-top: 0.7rem;
+  margin-top: 0.8rem;
   max-height: 340px;
   overflow-y: auto;
+  padding-right: 2px;
 }
 
 .fila {
@@ -144,27 +276,30 @@ textarea {
   display: flex;
   align-items: center;
   gap: 0.7rem;
-  padding: 0.6rem 0.7rem;
-  margin-bottom: 0.35rem;
-  border: 1px solid #eef1f2;
-  border-radius: 10px;
+  padding: 0.65rem 0.75rem;
+  margin-bottom: 0.4rem;
+  border: 1px solid #eef1f4;
+  border-radius: 14px;
   background: #fff;
   text-align: left;
+  transition: transform 0.1s, box-shadow 0.15s;
 
-  .check { font-size: 1.5rem; color: #b2bec3; flex-shrink: 0; }
+  &:active { transform: scale(0.985); }
+
+  .check { font-size: 1.6rem; color: #c3ccd6; flex-shrink: 0; }
 
   .fila-info {
     flex: 1;
     display: flex;
     flex-direction: column;
-    strong { font-size: 0.95rem; color: #2c3e50; }
-    span { font-size: 0.72rem; color: #7f8c8d; }
+    strong { font-size: 0.95rem; color: $texto; }
+    span { font-size: 0.72rem; color: $gris; }
   }
 
   ion-spinner { width: 20px; height: 20px; color: $verde; }
 
   &.elegido {
-    box-shadow: 0 0 0 2px $verde;
+    box-shadow: 0 0 0 2.5px $verde, 0 6px 14px rgba(23, 124, 77, 0.18);
     .check { color: $verde; }
   }
 }
@@ -220,35 +355,56 @@ textarea {
 
 // ---------- Elegidos ----------
 .lista-titulo {
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: #7f8c8d;
-  margin-bottom: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: $texto;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+
+  b {
+    min-width: 26px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: $verde;
+    color: #fff;
+    text-align: center;
+    font-size: 0.8rem;
+  }
 }
 
 .item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.6rem 0.75rem;
-  margin-bottom: 0.4rem;
-  border-radius: 10px;
-  background: #f8f9fa;
-  border-left: 4px solid $verde;
+  padding: 0.65rem 0.8rem;
+  margin-bottom: 0.45rem;
+  border-radius: 14px;
+  background: #f8fafc;
+  border-left: 5px solid $verde;
 
   .item-info {
     display: flex;
     flex-direction: column;
-    strong { font-size: 0.95rem; color: #2c3e50; }
-    span { font-size: 0.72rem; color: #7f8c8d; }
+    strong { font-size: 0.95rem; color: $texto; }
+    span { font-size: 0.72rem; color: $gris; }
   }
 
   .btn-quitar {
-    background: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.75);
     border: none;
     color: #e11d48;
-    font-size: 1.3rem;
+    font-size: 1.2rem;
     display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
   }
 
   &.conflicto {
@@ -258,25 +414,32 @@ textarea {
 }
 
 .error {
-  margin-top: 0.6rem;
-  padding: 0.6rem 0.75rem;
-  border-radius: 10px;
+  margin-top: 0.7rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 14px;
   background: rgba(225, 29, 72, 0.1);
   color: #be123c;
   font-size: 0.8rem;
+  font-weight: 600;
   display: flex;
-  gap: 0.4rem;
+  gap: 0.45rem;
   align-items: flex-start;
-  ion-icon { font-size: 1.1rem; flex-shrink: 0; }
+  ion-icon { font-size: 1.2rem; flex-shrink: 0; }
 }
 
 .resumen {
-  margin-top: 0.8rem;
-  padding: 0.6rem 0.75rem;
-  border-radius: 10px;
-  background: rgba(124, 58, 237, 0.08);
-  font-size: 0.82rem;
-  color: #2c3e50;
+  margin-top: 0.9rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 14px;
+  background: $verde-claro;
+  border: 1px solid rgba(23, 124, 77, 0.2);
+  font-size: 0.84rem;
+  color: $texto;
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+
+  ion-icon { font-size: 1.25rem; color: $verde; flex-shrink: 0; }
 }
 
 // ---------- Botones ----------
@@ -284,38 +447,61 @@ textarea {
 .btn-reporte,
 .btn-nueva {
   width: 100%;
-  border-radius: 10px;
-  padding: 0.8rem;
-  font-size: 0.95rem;
-  font-weight: 700;
+  border-radius: 16px;
+  padding: 0.95rem;
+  font-size: 1rem;
+  font-weight: 800;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.4rem;
+  gap: 0.45rem;
+  transition: transform 0.1s, box-shadow 0.15s;
 
-  ion-icon { font-size: 1.2rem; }
-  ion-spinner { width: 20px; height: 20px; color: #fff; }
-  &:disabled { opacity: 0.5; }
+  ion-icon { font-size: 1.3rem; }
+  ion-spinner { width: 22px; height: 22px; color: #fff; }
+  &:active:not(:disabled) { transform: scale(0.98); }
+  &:disabled { opacity: 0.45; box-shadow: none; }
 }
 
-.btn-confirmar { margin-top: 0.9rem; border: none; background: $morado; color: #fff; }
+.btn-confirmar {
+  margin-top: 1rem;
+  border: none;
+  background: linear-gradient(135deg, $verde 0%, #22a06b 100%);
+  color: #fff;
+  box-shadow: 0 8px 18px rgba(23, 124, 77, 0.35);
+}
 .btn-reporte { border: none; background: $verde; color: #fff; margin-bottom: 0.5rem; }
-.btn-nueva { border: 1.5px solid $morado; background: transparent; color: $morado; }
+.btn-nueva { border: 2px solid $verde; background: transparent; color: $verde; }
 
 // ---------- Transferencia registrada ----------
 .card.exito {
-  border: 1.5px solid rgba(23, 124, 77, 0.35);
-  background: linear-gradient(180deg, #f1faf5 0%, #ffffff 100%);
+  border: 1.5px solid rgba(23, 124, 77, 0.3);
+  background: linear-gradient(180deg, #ecf9f2 0%, #ffffff 55%);
 
   .exito-head {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 0.75rem;
-    margin-bottom: 0.9rem;
+    text-align: center;
+    gap: 0.3rem;
+    margin-bottom: 1rem;
 
-    > ion-icon { font-size: 2.2rem; color: $verde; flex-shrink: 0; }
-    h3 { margin: 0; font-size: 1rem; font-weight: 700; color: #2c3e50; }
-    span { font-size: 0.78rem; color: #5f6c73; }
+    .exito-check {
+      width: 70px;
+      height: 70px;
+      border-radius: 50%;
+      background: $verde-claro;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 0.3rem;
+      box-shadow: 0 0 0 8px rgba(23, 124, 77, 0.08);
+      ion-icon { font-size: 2.8rem; color: $verde; }
+    }
+
+    h3 { margin: 0; font-size: 1.15rem; font-weight: 800; color: $texto; }
+    span { font-size: 0.82rem; color: $gris; }
+    strong { color: $verde; }
   }
 }
 
@@ -325,10 +511,10 @@ textarea {
   align-items: center;
   gap: 4px;
   margin-right: 8px;
-  padding: 6px 12px;
-  border: 1.5px solid rgba(255, 255, 255, 0.8);
+  padding: 6px 13px;
+  border: 1.5px solid rgba(255, 255, 255, 0.7);
   border-radius: 20px;
-  background: transparent;
+  background: rgba(255, 255, 255, 0.12);
   color: #fff;
   font-size: 0.78rem;
   font-weight: 700;
@@ -337,13 +523,23 @@ textarea {
 }
 
 .card.hist {
-  border-left: 5px solid $morado;
-
   .hist-top {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    cursor: pointer;
+    gap: 0.75rem;
+  }
+
+  .hist-num {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    background: rgba(124, 58, 237, 0.1);
+    color: $morado;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    ion-icon { font-size: 1.4rem; }
   }
 
   .hist-info {
@@ -353,69 +549,49 @@ textarea {
     flex-direction: column;
     gap: 2px;
 
-    strong { font-size: 0.95rem; color: #2c3e50; }
-    .hist-ruta { font-size: 0.85rem; font-weight: 700; color: $morado; }
-    .hist-meta { font-size: 0.75rem; color: #7f8c8d; }
+    strong { font-size: 0.95rem; color: $texto; }
+    .hist-ruta { font-size: 0.83rem; font-weight: 700; color: $morado; }
+    .hist-meta { font-size: 0.74rem; color: $gris; }
   }
 
-  .hist-flecha {
-    font-size: 1.2rem;
-    color: #94a3b8;
-    transition: transform 0.15s ease;
-
-    &.abierto { transform: rotate(180deg); }
-  }
-
-  .hist-detalle {
-    margin: 0.7rem 0 0.2rem;
-    padding-top: 0.6rem;
-    border-top: 1px solid #eef2f5;
-  }
-
-  .hist-obs {
-    font-size: 0.78rem;
-    color: #5f6c73;
-    margin-bottom: 6px;
-  }
-
-  .hist-serie {
+  .hist-cant {
     display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 5px 0;
-    font-size: 0.82rem;
+    flex-direction: column;
+    align-items: center;
+    padding: 6px 12px;
+    border-radius: 12px;
+    background: $verde-claro;
+    color: $verde;
+    font-size: 1.15rem;
+    font-weight: 800;
+    line-height: 1;
 
-    strong { color: #2c3e50; }
-    span { color: #7f8c8d; text-align: right; }
+    small { font-size: 0.6rem; font-weight: 700; margin-top: 2px; }
   }
 
   .hist-acciones {
     display: flex;
     gap: 0.5rem;
-    margin-top: 0.7rem;
+    margin-top: 0.85rem;
   }
 
   .btn-hist-ver {
     flex: 1;
-    padding: 0.75rem;
-    border: 1.5px solid $morado;
-    border-radius: 10px;
-    background: transparent;
-    color: $morado;
-    font-size: 0.95rem;
-    font-weight: 700;
+    padding: 0.7rem;
+    border: 1.5px solid $verde;
+    border-radius: 14px;
+    background: $verde-claro;
+    color: $verde;
+    font-size: 0.9rem;
+    font-weight: 800;
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 0.4rem;
 
-    ion-spinner { width: 20px; height: 20px; color: $morado; }
+    ion-icon { font-size: 1.2rem; }
+    ion-spinner { width: 20px; height: 20px; color: $verde; }
     &:disabled { opacity: 0.5; }
-  }
-
-  .btn-hist-pdf {
-    flex: 1;
-    margin: 0;
-    width: auto;
   }
 }
 
@@ -426,22 +602,22 @@ textarea {
   z-index: 10000;
   display: flex;
   flex-direction: column;
-  background: #525659;
+  background: #3f4448;
 
   .vista-pdf-barra {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 10px 12px;
-    background: $verde;
+    padding: 12px;
+    background: linear-gradient(135deg, $verde-oscuro 0%, $verde 100%);
     color: #fff;
     font-size: 0.9rem;
     font-weight: 700;
   }
 
   .vista-btn {
-    padding: 6px 14px;
+    padding: 7px 15px;
     border: 1.5px solid #fff;
     border-radius: 18px;
     background: transparent;
@@ -458,15 +634,144 @@ textarea {
     flex: 1;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 8px;
+    padding: 10px;
   }
 
   .vista-pdf-pagina {
     display: block;
     width: 100%;
     height: auto;
-    margin-bottom: 8px;
+    margin-bottom: 10px;
     background: #fff;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+    border-radius: 4px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  }
+}
+
+// ---------- Firmas y opciones de la transferencia registrada ----------
+.firmas-estado {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
+
+  .firma-chip {
+    flex: 1 1 140px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0.55rem 0.5rem;
+    border-radius: 999px;
+    background: $verde-claro;
+    color: $verde;
+    font-size: 0.78rem;
+    font-weight: 800;
+
+    ion-icon { font-size: 1.15rem; }
+  }
+}
+
+.opciones-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 0.55rem;
+  margin-bottom: 0.8rem;
+
+  .btn-opcion {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    padding: 0.85rem 0.3rem;
+    border: none;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 3px 10px rgba(15, 40, 30, 0.08);
+    color: $verde;
+    font-size: 0.76rem;
+    font-weight: 800;
+    transition: transform 0.1s;
+
+    ion-icon { font-size: 1.5rem; }
+    ion-spinner { width: 24px; height: 24px; color: $verde; }
+    &:active:not(:disabled) { transform: scale(0.95); }
+    &:disabled { opacity: 0.5; }
+
+    &.whatsapp { background: #e7f9ee; color: #128c4a; }
+    &.correo { background: #e8f0fe; color: #1d4ed8; }
+  }
+}
+
+// ---------- Firma digital en pantalla ----------
+.firma-contenido {
+  padding: 14px;
+
+  .firma-pasos {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 12px;
+
+    span {
+      flex: 1;
+      text-align: center;
+      padding: 7px 4px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: $gris;
+      font-size: 0.75rem;
+      font-weight: 800;
+
+      &.activo { background: $verde; color: #fff; }
+    }
+  }
+
+  .firma-intro {
+    margin: 0 0 10px;
+    font-size: 0.85rem;
+    color: #475569;
+  }
+
+  .firma-resumen {
+    background: #ffffff;
+    border: 1px solid $linea;
+    border-radius: 16px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    font-size: 0.85rem;
+    color: #0f172a;
+    line-height: 1.6;
+    word-break: break-word;
+    box-shadow: $sombra;
+  }
+
+  .firma-canvas {
+    width: 100%;
+    height: auto;
+    background: #ffffff;
+    border: 2px dashed $verde;
+    border-radius: 16px;
+    touch-action: none;
+    display: block;
+  }
+
+  .firma-hint {
+    margin: 6px 0 0;
+    font-size: 0.75rem;
+    color: $gris;
+    text-align: center;
+  }
+
+  .firma-acciones {
+    display: flex;
+    gap: 10px;
+    margin-top: 12px;
+
+    ion-button {
+      flex: 1;
+      margin: 0;
+      --border-radius: 14px;
+    }
   }
 }

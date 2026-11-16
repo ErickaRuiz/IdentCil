@@ -31,6 +31,7 @@ import {
 } from 'ionicons/icons';
 import { jsPDF } from 'jspdf';
 import { SupabaseService } from '../services/supabase';
+import { ExportadorArchivosService } from '../services/exportador-archivos';
 
 type TipoMov = 'INGRESO' | 'SALIDA' | 'RECOJO';
 type IdReporte = 'calle' | 'planta' | 'ph' | 'movimientos';
@@ -55,6 +56,13 @@ interface Situacion {
   mov?: Mov;
 }
 
+interface VistaResumen {
+  kpis: { n: number | string; t: string; tono?: 'alerta' | 'ok' }[];
+  gases: { k: string; n: number }[];
+  detalleTitulo?: string;
+  detalle?: { k: string; n: number; sub?: string }[];
+}
+
 interface TablaReporte {
   id: IdReporte;
   titulo: string;
@@ -63,6 +71,7 @@ interface TablaReporte {
   filas: string[][];
   alertas: boolean[];                 // filas a resaltar en rojo
   resumen: string[];
+  vista: VistaResumen;                // resumen compacto para la pantalla
   idxTitulo: number;                  // columna que hace de título en la vista previa
 }
 
@@ -139,6 +148,7 @@ export class ReportesPage {
 
   constructor(
     private supabaseService: SupabaseService,
+    private archivos: ExportadorArchivosService,
     private cdRef: ChangeDetectorRef,
     private navCtrl: NavController
   ) {
@@ -568,6 +578,15 @@ export class ReportesPage {
       .join(' · ') || '-';
   }
 
+  /** Cuenta por valor, ordenado de mayor a menor. */
+  private conteo(valores: string[]): { k: string; n: number }[] {
+    const m = new Map<string, number>();
+    valores.forEach(v => m.set(v, (m.get(v) || 0) + 1));
+    return Array.from(m.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([k, n]) => ({ k, n }));
+  }
+
   /** Un cilindro es de ELECTRAMETAL si no tiene cliente propietario (o el propietario es ELECTRAMETAL). */
   private esPropio(c: any): boolean {
     if (this.proveedorDe(c)) return false;
@@ -647,6 +666,17 @@ export class ReportesPage {
         ...Array.from(porCliente.entries()).map(([cli, gases]) => `${cli}: ${gases.length} (${this.desglose(gases)})`),
         `Con más de 30 días fuera: ${largos}`
       ],
+      vista: {
+        kpis: [
+          { n: items.length, t: 'Cilindros fuera' },
+          { n: porCliente.size, t: 'Clientes' },
+          { n: largos, t: 'Más de 30 días', tono: largos > 0 ? 'alerta' : 'ok' }
+        ],
+        gases: this.conteo(items.map(i => i.gas)),
+        detalleTitulo: 'Ver por cliente',
+        detalle: Array.from(porCliente.entries())
+          .map(([cli, gases]) => ({ k: cli, n: gases.length, sub: this.desglose(gases) }))
+      },
       idxTitulo: 0
     };
   }
@@ -705,6 +735,17 @@ export class ReportesPage {
         `De ELECTRAMETAL: ${propios} · De clientes: ${items.length - propios - deProv} · De proveedores: ${deProv}`,
         ...Array.from(porAlmacen.entries()).map(([alm, n]) => `${alm}: ${n}`)
       ],
+      vista: {
+        kpis: [
+          { n: items.length, t: buscando ? 'Encontrados' : 'En planta' },
+          { n: propios, t: 'ELECTRAMETAL' },
+          { n: items.length - propios - deProv, t: 'Clientes' },
+          { n: deProv, t: 'Proveedores' }
+        ],
+        gases: this.conteo(items.map(i => i.gas)),
+        detalleTitulo: 'Ver por almacén',
+        detalle: Array.from(porAlmacen.entries()).map(([alm, n]) => ({ k: alm, n }))
+      },
       idxTitulo: 0
     };
   }
@@ -753,6 +794,14 @@ export class ReportesPage {
         `Vencidas: ${lista.filter(i => i.vencida).length} · Por vencer: ${lista.filter(i => !i.vencida).length}`,
         `Sin fecha de PH registrada (no se pueden evaluar): ${sinFecha}`
       ],
+      vista: {
+        kpis: [
+          { n: lista.filter(i => i.vencida).length, t: 'Vencidas', tono: 'alerta' },
+          { n: lista.filter(i => !i.vencida).length, t: 'Por vencer' },
+          { n: sinFecha, t: 'Sin fecha de PH' }
+        ],
+        gases: this.conteo(lista.map(i => i.gas))
+      },
       idxTitulo: 0
     };
   }
@@ -793,6 +842,15 @@ export class ReportesPage {
         `Total: ${lista.length} movimiento(s)`,
         `Ingresos: ${cuenta('INGRESO')} · Salidas: ${cuenta('SALIDA')} · Recojos: ${cuenta('RECOJO')}`
       ],
+      vista: {
+        kpis: [
+          { n: lista.length, t: 'Movimientos' },
+          { n: cuenta('INGRESO'), t: 'Ingresos' },
+          { n: cuenta('SALIDA'), t: 'Salidas' },
+          { n: cuenta('RECOJO'), t: 'Recojos' }
+        ],
+        gases: this.conteo(lista.map(m => String(gasDe(m)).toUpperCase()))
+      },
       idxTitulo: 2
     };
   }
@@ -1021,29 +1079,30 @@ export class ReportesPage {
     return base.replace(/[^a-zA-Z0-9_-]/g, '_');
   }
 
-  private abrirParaImprimir(doc: jsPDF) {
-    doc.autoPrint();
-    window.open(String(doc.output('bloburl')), '_blank');
-  }
-
   descargarCilindroPdf() {
     if (!this.sel) return;
-    this.pdfCilindro(this.sel, this.selMovs, this.selSit).save(`reporte_${this.nombreArchivo(this.sel.numero_serie)}.pdf`);
+    this.archivos.exportarPdf(
+      this.pdfCilindro(this.sel, this.selMovs, this.selSit),
+      `reporte_${this.nombreArchivo(this.sel.numero_serie)}.pdf`
+    );
   }
 
   imprimirCilindro() {
     if (!this.sel) return;
-    this.abrirParaImprimir(this.pdfCilindro(this.sel, this.selMovs, this.selSit));
+    this.archivos.imprimirPdf(
+      this.pdfCilindro(this.sel, this.selMovs, this.selSit),
+      `reporte_${this.nombreArchivo(this.sel.numero_serie)}.pdf`
+    );
   }
 
   descargarPdf() {
     if (!this.tabla) return;
-    this.pdfTabla(this.tabla).save(`reporte_${this.tabla.id}_${this.isoLocal(new Date())}.pdf`);
+    this.archivos.exportarPdf(this.pdfTabla(this.tabla), `reporte_${this.tabla.id}_${this.isoLocal(new Date())}.pdf`);
   }
 
   imprimirReporte() {
     if (!this.tabla) return;
-    this.abrirParaImprimir(this.pdfTabla(this.tabla));
+    this.archivos.imprimirPdf(this.pdfTabla(this.tabla), `reporte_${this.tabla.id}_${this.isoLocal(new Date())}.pdf`);
   }
 
   /** Excel: se baja como CSV con ";" y acentos correctos, y Excel lo abre directo. */
@@ -1055,14 +1114,6 @@ export class ReportesPage {
       t.cols.map(c => esc(c.t)).join(';'),
       ...t.filas.map(f => f.map(esc).join(';'))
     ];
-    const blob = new Blob(['﻿' + lineas.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `reporte_${t.id}_${this.isoLocal(new Date())}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    this.archivos.exportarTexto('\uFEFF' + lineas.join('\r\n'), `reporte_${t.id}_${this.isoLocal(new Date())}.csv`);
   }
 }

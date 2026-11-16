@@ -17,6 +17,7 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 // Ajusta esta ruta si tu environment está en otro lugar
 import { environment } from '../../environments/environment';
 import { obtenerEstado, estaDentro, normalizarSerie } from '../services/cilindro-estado';
+import { ExportadorArchivosService } from '../services/exportador-archivos';
 
 interface CilindroCarga {
   detalleId?: number;          // id de la fila en recojo_proveedor_cilindros
@@ -186,7 +187,8 @@ export class RecojoProveedorPage implements OnInit {
 
   constructor(
     private toastCtrl: ToastController,
-    private alertCtrl: AlertController
+    private alertCtrl: AlertController,
+    private archivos: ExportadorArchivosService
   ) {
     addIcons({
       checkmark, checkmarkCircle, searchOutline, qrCodeOutline, addCircleOutline,
@@ -1580,48 +1582,29 @@ export class RecojoProveedorPage implements OnInit {
     this.reporteAbierto = false;
   }
 
-  /** Descarga el PDF (funciona en celular, tablet y laptop). */
-  descargarPdf() {
+  /** Descarga el PDF (laptop: descarga directa; celular: menú de Android para guardarlo). */
+  async descargarPdf() {
     if (!this.reporte) return;
-    const url = URL.createObjectURL(this.reporte.blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = this.reporte.nombreArchivo;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 15000);
+    await this.archivos.exportarPdf(this.reporte.blob, this.reporte.nombreArchivo);
   }
 
   /**
-   * Abre el menú de compartir del dispositivo (WhatsApp, Telegram, Facebook, correo, etc.)
-   * con el PDF adjunto. Si el navegador no lo permite (por ejemplo, algunas laptops),
-   * se descarga el PDF para enviarlo desde ahí.
+   * Abre el menú de compartir (WhatsApp, Telegram, correo, etc.) con el PDF adjunto.
+   * Si el dispositivo no lo permite (algunas laptops), se descarga el PDF.
    */
   async compartirPdf() {
     if (!this.reporte) return;
-    const archivo = new File([this.reporte.blob], this.reporte.nombreArchivo, { type: 'application/pdf' });
-    const nav: any = navigator;
-
-    try {
-      if (nav.canShare && nav.canShare({ files: [archivo] })) {
-        await nav.share({
-          files: [archivo],
-          title: `Recojo de proveedor N° ${this.reporte.numero}`,
-          text: `Comprobante de recojo N° ${this.reporte.numero} - ${this.reporte.proveedor}`
-        });
-        return;
-      }
-    } catch (e: any) {
-      if (e?.name === 'AbortError') return;   // la persona cerró el menú de compartir
-      console.error('Error al compartir:', e);
-    }
-
-    this.descargarPdf();
-    this.mostrarToast(
-      'Este dispositivo no permite compartir directo. Se descargó el PDF para enviarlo desde sus archivos.',
-      'warning'
+    const r = await this.archivos.compartirPdf(
+      this.reporte.blob,
+      this.reporte.nombreArchivo,
+      `Comprobante de recojo N° ${this.reporte.numero} - ${this.reporte.proveedor}`
     );
+    if (r === 'descargado') {
+      this.mostrarToast(
+        'Este dispositivo no permite compartir directo. Se descargó el PDF para enviarlo desde sus archivos.',
+        'warning'
+      );
+    }
   }
 
   get hoyISO(): string {

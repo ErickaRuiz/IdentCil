@@ -55,6 +55,8 @@ import {
   cashOutline,
   waterOutline, qrCodeOutline, documentTextOutline, printOutline, openOutline, trashOutline } from 'ionicons/icons';
 import { SupabaseService } from '../services/supabase';
+import { ExportadorArchivosService } from '../services/exportador-archivos';
+import { Capacitor } from '@capacitor/core';
 import { normalizarSerie, obtenerEstado, cargarEstados, haSalido, EstadoCilindro } from '../services/cilindro-estado';
 
 /** Una fila de la tabla en tiempo real del recojo de cilindros de proveedor. */
@@ -187,7 +189,7 @@ export class RecojoComponent {
   private pdfBlobUrl: string | null = null;
   private ordenPdfActual: any = null;
   // Algunos navegadores / WebView no muestran PDFs dentro de la pantalla (salen en blanco)
-  pdfInlineSoportado: boolean = (navigator as any).pdfViewerEnabled !== false;
+  pdfInlineSoportado: boolean = !Capacitor.isNativePlatform() && (navigator as any).pdfViewerEnabled !== false;
 
   // --- Firma del cliente en pantalla (validación de confirmación) ---
   modalFirmaAbierta: boolean = false;
@@ -204,7 +206,8 @@ export class RecojoComponent {
     private router: Router,
     private cdRef: ChangeDetectorRef,
     private identificacionFoto: IdentificacionFotoService,
-    private sanitizer: DomSanitizer
+    private sanitizer: DomSanitizer,
+    private archivos: ExportadorArchivosService
   ) {
     addIcons({documentTextOutline,printOutline,openOutline,trashOutline,searchOutline,qrCodeOutline,cameraOutline,timeOutline,personOutline,businessOutline,calendarOutline,cashOutline,cubeOutline,checkmarkDoneOutline,waterOutline,chevronForwardOutline,downloadOutline,alertCircleOutline,checkmarkCircleOutline,listOutline,logoWhatsapp,mailOutline});
   }
@@ -459,6 +462,28 @@ export class RecojoComponent {
       return;
     }
 
+    // La firma del proveedor (confirma las órdenes de servicio) se pide ANTES de registrar el recojo.
+    // Si se cancela, no se registra nada. Una sola firma vale para todas las órdenes.
+    let firmaProveedor: string | null = null;
+    const filasConOrden = this.filasProveedor.filter(f => f.estado === 'Vacío' && !f.paraPH && this.serviciosDeFila(f).length > 0);
+    if (filasConOrden.length > 0) {
+      const serviciosFirma = filasConOrden.flatMap(f => this.serviciosDeFila(f).map(sv => ({
+        nombre: `${f.serie} · ${sv.nombre}`,
+        detalle: sv.detalle,
+        costo: sv.costo
+      })));
+      firmaProveedor = await this.pedirFirmaCliente({
+        cliente: prov.razon_social,
+        serie: filasConOrden.map(f => f.serie).join(', '),
+        servicios: serviciosFirma,
+        total: serviciosFirma.reduce((tt, sv) => tt + sv.costo, 0)
+      });
+      if (!firmaProveedor) {
+        await this.mostrarAlerta('Falta la firma', 'Sin la firma no se puede registrar el recojo. No se guardó nada.');
+        return;
+      }
+    }
+
     this.cargando = true;
     this.cdRef.detectChanges();
 
@@ -564,24 +589,10 @@ export class RecojoComponent {
         const ord = ordenes > 0 ? ` Se crearon ${ordenes} orden(es) de servicio pendiente(s).` : '';
         this.mostrarToast(base + ord + (falloOrden ? ' Alguna orden de servicio no se pudo guardar.' : ''), falloDatos || falloOrden ? 'warning' : 'success');
       }
-      // Firma en pantalla para validar la confirmación de las órdenes de servicio (una sola firma para todas)
-      let firmaProveedor: string | null = null;
-      if (ordenesCreadas.length > 0) {
-        const combinada = {
-          cliente: prov.razon_social,
-          serie: ordenesCreadas.map(o => o.serie).join(', '),
-          servicios: ordenesCreadas.flatMap(o => o.servicios.map(sv => ({
-            nombre: `${o.serie} · ${sv.nombre}`,
-            detalle: sv.detalle,
-            costo: sv.costo
-          }))),
-          total: ordenesCreadas.reduce((t, o) => t + o.total, 0)
-        };
-        firmaProveedor = await this.pedirFirmaCliente(combinada);
-        if (firmaProveedor) {
-          for (const o of ordenesCreadas) {
-            if (o.id) await this.guardarFirmaOrden(o.id, firmaProveedor);
-          }
+      // La firma ya se pidió antes de registrar: se guarda en cada orden de servicio creada
+      if (firmaProveedor) {
+        for (const o of ordenesCreadas) {
+          if (o.id) await this.guardarFirmaOrden(o.id, firmaProveedor);
         }
       }
 
@@ -1190,7 +1201,7 @@ export class RecojoComponent {
         return;
       }
       const asunto = `Recordatorio de devolución de cilindros - ${this.razonSocial}`;
-      window.open(`mailto:${correo}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(mensaje)}`, '_blank');
+      this.archivos.abrirEnlace(`mailto:${correo}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(mensaje)}`);
       return;
     }
 
@@ -1198,7 +1209,7 @@ export class RecojoComponent {
       this.mostrarToast('Este cliente no tiene un teléfono registrado.', 'warning');
       return;
     }
-    window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(mensaje)}`, '_blank');
+    this.archivos.enviarWhatsapp(telefono, mensaje);
   }
 
   /** Deja solo dígitos y agrega el 51 de Perú si falta (celular de 9 dígitos). */
@@ -1476,6 +1487,17 @@ export class RecojoComponent {
         return;
       }
 
+      // La firma del cliente se pide ANTES de registrar el recojo. Sin firma no se registra nada.
+      this.cargando = false;
+      this.cdRef.detectChanges();
+      orden.firma = await this.pedirFirmaCliente(orden);
+      if (!orden.firma) {
+        await this.mostrarAlerta('Falta la firma', 'Sin la firma del cliente no se puede registrar el recojo. No se guardó nada.');
+        return;
+      }
+      this.cargando = true;
+      this.cdRef.detectChanges();
+
       // 1) Registro del recojo. Con este registro el cilindro vuelve a estar
       // DENTRO: el estado se calcula desde el historial, no hace falta
       // actualizar la tabla `cilindros`.
@@ -1508,8 +1530,7 @@ export class RecojoComponent {
 
       this.resetFormulario();
 
-      // 4) El cliente firma en la pantalla para validar la confirmación
-      orden.firma = await this.pedirFirmaCliente(orden);
+      // 4) La firma ya se pidió antes de registrar: se guarda en la orden de servicio
       if (orden.id && orden.firma) {
         await this.guardarFirmaOrden(orden.id, orden.firma);
       }
@@ -1844,7 +1865,7 @@ export class RecojoComponent {
     doc.text(c.usuario || this.razonSocial, ANCHO - M - 42, y, { align: 'center' });
 
     const nombre = String(cil.numero_serie || 'cilindro').replace(/[^a-zA-Z0-9_-]/g, '_');
-    doc.save(`comprobante_devolucion_${nombre}.pdf`);
+    this.archivos.exportarPdf(doc, `comprobante_devolucion_${nombre}.pdf`);
   }
 
   // ===== ORDEN DE SERVICIO =====
@@ -2071,24 +2092,22 @@ export class RecojoComponent {
 
   enviarOrdenWhatsapp(o: any) {
     if (!o) return;
-    const texto = encodeURIComponent(this.mensajeOrdenServicio(o));
     // Sin teléfono registrado, WhatsApp deja elegir a quién enviarlo
-    const url = o.telefono ? `https://wa.me/${o.telefono}?text=${texto}` : `https://wa.me/?text=${texto}`;
-    window.open(url, '_blank');
+    this.archivos.enviarWhatsapp(o.telefono, this.mensajeOrdenServicio(o));
   }
 
   enviarOrdenCorreo(o: any) {
     if (!o) return;
     const asunto = encodeURIComponent(`Orden de servicio ${o.serie} - ${this.razonSocial}`);
     const cuerpo = encodeURIComponent(this.mensajeOrdenServicio(o));
-    window.open(`mailto:${o.email || ''}?subject=${asunto}&body=${cuerpo}`, '_blank');
+    this.archivos.abrirEnlace(`mailto:${o.email || ''}?subject=${asunto}&body=${cuerpo}`);
   }
 
   descargarOrdenServicio(o: any) {
     const doc = this.construirPdfOrden(o);
     if (!doc) return;
     const nombre = String(o.serie || 'cilindro').replace(/[^a-zA-Z0-9_-]/g, '_');
-    doc.save(`orden_servicio_${nombre}.pdf`);
+    this.archivos.exportarPdf(doc, `orden_servicio_${nombre}.pdf`);
   }
 
   /**
@@ -2173,6 +2192,15 @@ export class RecojoComponent {
 
   /** Abre el PDF en otra pestaña: el visor del navegador permite verlo e imprimirlo desde ahí. */
   abrirPdfNuevaPestana() {
+    // En el celular no existen las pestañas nuevas: se abre el menú de Android (visor de PDF, imprimir, compartir)
+    if (this.archivos.esCelular) {
+      const doc = this.construirPdfOrden(this.ordenPdfActual);
+      if (doc) {
+        const nombre = String(this.ordenPdfActual?.serie || 'cilindro').replace(/[^a-zA-Z0-9_-]/g, '_');
+        this.archivos.imprimirPdf(doc, `orden_servicio_${nombre}.pdf`);
+      }
+      return;
+    }
     if (this.pdfBlobUrl) window.open(this.pdfBlobUrl, '_blank');
   }
 

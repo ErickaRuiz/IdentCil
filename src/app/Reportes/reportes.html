@@ -193,8 +193,30 @@
     </div>
 
     <!-- Resumen -->
-    <div class="resumen">
-      <span *ngFor="let linea of tabla.resumen">{{ linea }}</span>
+    <div class="resumen" *ngIf="tabla.vista as v">
+      <div class="kpis">
+        <div class="kpi" *ngFor="let k of v.kpis" [ngClass]="k.tono ? 'kpi-' + k.tono : ''">
+          <strong>{{ k.n }}</strong>
+          <span>{{ k.t }}</span>
+        </div>
+      </div>
+
+      <div class="chips" *ngIf="v.gases.length > 0">
+        <span class="chip" *ngFor="let g of v.gases"><b>{{ g.n }}</b> {{ g.k }}</span>
+      </div>
+
+      <details class="detalle" *ngIf="v.detalle && v.detalle.length > 0">
+        <summary>{{ v.detalleTitulo }} ({{ v.detalle.length }})</summary>
+        <div class="det-lista">
+          <div class="det-fila" *ngFor="let d of v.detalle">
+            <div class="det-nombre">
+              <span>{{ d.k }}</span>
+              <small *ngIf="d.sub">{{ d.sub }}</small>
+            </div>
+            <b>{{ d.n }}</b>
+          </div>
+        </div>
+      </details>
     </div>
 
     <!-- Botones -->

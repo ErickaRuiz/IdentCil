@@ -112,6 +112,9 @@ export class HistorialDeCilindroPage implements OnInit {
   isModalOpen = false;
   seleccionado: CilindroHistorial | null = null;
 
+  /** Proveedores registrados: sus nombres actuales mandan sobre cualquier copia antigua. */
+  private proveedores: { id: string; razon_social: string; ruc: string }[] = [];
+
   constructor(
     private supabaseService: SupabaseService,
     private cdRef: ChangeDetectorRef,
@@ -156,7 +159,7 @@ export class HistorialDeCilindroPage implements OnInit {
     const avisos: string[] = [];
 
     try {
-      const [respCilindros, ingresos, salidas, recojos, almacenes, clientes] = await Promise.all([
+      const [respCilindros, ingresos, salidas, recojos, almacenes, clientes, proveedores] = await Promise.all([
         this.supabaseService.supabase
           .from('cilindros')
           .select(`*, clientes ( nombre_razon_social, tipo_documento, num_documento )`)
@@ -165,8 +168,13 @@ export class HistorialDeCilindroPage implements OnInit {
         this.leerTabla('salida_cilindros', avisos),
         this.leerTabla('recojos', avisos),
         this.leerTabla('almacenes', avisos),
-        this.leerTabla('clientes', avisos)
+        this.leerTabla('clientes', avisos),
+        this.leerTabla('proveedores', avisos)
       ]);
+
+      this.proveedores = proveedores
+        .map(p => ({ id: String(p.id), razon_social: String(p.razon_social || '').trim(), ruc: String(p.ruc || '').trim() }))
+        .filter(p => !!p.razon_social);
 
       // Resumen visible en pantalla (se puede quitar cuando todo funcione)
       const resumen = (nombre: string, filas: any[]) =>
@@ -191,7 +199,7 @@ export class HistorialDeCilindroPage implements OnInit {
       almacenes.forEach(a => mapAlmacen.set(String(a.id), this.nombreDeAlmacen(a)));
 
       const mapCliente = new Map<string, string>();
-      clientes.forEach(c => mapCliente.set(String(c.id), c.nombre_razon_social || ''));
+      clientes.forEach(c => mapCliente.set(String(c.id), this.nombreActual(c.nombre_razon_social || '', c.num_documento)));
 
       const idxIngresos = this.indexar(ingresos);
       const idxSalidas = this.indexar(salidas);
@@ -209,7 +217,7 @@ export class HistorialDeCilindroPage implements OnInit {
             tipo: 'REGISTRO',
             titulo: 'Registrado en el sistema',
             etiqueta: 'Propietario',
-            detalle: c.clientes?.nombre_razon_social || 'Sin propietario',
+            detalle: this.propietarioDe(c).nombre,
             fecha: new Date(c.created_at),
             conHora: true
           });
@@ -328,8 +336,8 @@ export class HistorialDeCilindroPage implements OnInit {
           serie,
           tipoGas: c.tipo_gas || 'NO ESPECIFICADO',
           capacidad: this.textoCapacidad(c),
-          clienteNombre: c.clientes?.nombre_razon_social || 'SIN CLIENTE',
-          clienteDoc: `${c.clientes?.tipo_documento || 'DOC'}: ${c.clientes?.num_documento || '-'}`,
+          clienteNombre: this.propietarioDe(c).nombre,
+          clienteDoc: this.propietarioDe(c).doc,
           situacion,
           eventos,
           tenencias,
@@ -350,6 +358,34 @@ export class HistorialDeCilindroPage implements OnInit {
   }
 
   // ===== AYUDAS PARA CRUZAR MOVIMIENTOS CON CADA CILINDRO =====
+
+  // ===== PROPIETARIO: se lee de proveedores, clientes y cilindros =====
+
+  /** Si el RUC es de un proveedor registrado, se usa el nombre actual de la tabla proveedores. */
+  private nombreActual(nombre: string, doc: any): string {
+    const ruc = String(doc ?? '').trim();
+    const prov = ruc ? this.proveedores.find(p => p.ruc === ruc) : undefined;
+    return prov ? prov.razon_social : nombre;
+  }
+
+  /** Solo es de un proveedor si el RUC de su propietario es exactamente el RUC de ese proveedor. */
+  private proveedorDe(c: any) {
+    const ruc = String(c?.clientes?.num_documento ?? '').trim();
+    return ruc ? this.proveedores.find(p => p.ruc === ruc) : undefined;
+  }
+
+  /** Propietario real del cilindro: proveedor, cliente o ELECTRAMETAL si no tiene dueño asignado. */
+  private propietarioDe(c: any): { nombre: string; doc: string } {
+    const prov = this.proveedorDe(c);
+    if (prov) return { nombre: prov.razon_social, doc: `RUC: ${prov.ruc || '-'}` };
+    if (c?.clientes?.nombre_razon_social) {
+      return {
+        nombre: c.clientes.nombre_razon_social,
+        doc: `${c.clientes.tipo_documento || 'DOC'}: ${c.clientes.num_documento || '-'}`
+      };
+    }
+    return { nombre: 'ELECTRAMETAL NORPERÚ S.A.C.', doc: 'RUC: 20536193805' };
+  }
 
   private claveSerie(v: any): string {
     return String(v ?? '').trim().toLowerCase();
@@ -728,7 +764,8 @@ export class HistorialDeCilindroPage implements OnInit {
       this.cilindrosFiltrados = this.cilindros.filter(c =>
         c.serie.toLowerCase().includes(t) ||
         c.tipoGas.toLowerCase().includes(t) ||
-        c.clienteNombre.toLowerCase().includes(t)
+        c.clienteNombre.toLowerCase().includes(t) ||
+        c.clienteDoc.toLowerCase().includes(t)
       );
     }
     this.cdRef.detectChanges();

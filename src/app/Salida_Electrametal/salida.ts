@@ -698,6 +698,19 @@ export class SalidaPage implements OnInit {
   /** En envío / devolución a proveedor el estado es VACÍO y no se elige. */
   get estadoAutomatico(): boolean { return this.esEnvioProveedor || this.esDevolucionProveedor; }
 
+  /**
+   * Estado con el que sale el cilindro por defecto: el mismo con el que fue ingresado (LLENO o VACIO).
+   * Si no hay dato, sale LLENO (lo normal en un despacho). Solo aplica cuando hay más de una opción:
+   * en Asignación siempre es LLENO y en envío/devolución a proveedor siempre VACÍO. Se puede cambiar a mano.
+   */
+  private aplicarEstadoDeIngreso(cilindro: any) {
+    const valores = this.opcionesEstado.map(o => o.valor);
+    if (valores.length <= 1) return;
+    const crudo = String(cilindro?.estado_cilindro ?? cilindro?.estado ?? '').toUpperCase();
+    const deIngreso = crudo.includes('VAC') ? 'VACIO' : 'LLENO';
+    this.estado = valores.includes(deIngreso) ? deIngreso : valores[0];
+  }
+
   /** Si solo hay una opción de estado se elige sola; si el estado elegido ya no vale, se vacía. */
   private ajustarEstado() {
     const valores = this.opcionesEstado.map(o => o.valor);
@@ -883,6 +896,7 @@ export class SalidaPage implements OnInit {
     this.productoActual = await this.resolverCodigoProducto(data);
     this.fechaSalidaActual = new Date();
     this.ajustarEstado();
+    this.aplicarEstadoDeIngreso(data);
 
     // En edición, una serie que ya era de esta salida conserva su almacén de origen original
     const origenOriginal = this.origenOriginalPorSerie.get(normalizarSerie(serieLimpia));
@@ -1289,6 +1303,24 @@ export class SalidaPage implements OnInit {
       // no tenía guardado quién la registró, se guarda el usuario con sesión iniciada
       const nombreUsuario: string = this.modoEdicion ? (this.registradoPorOriginal || nombreSesion) : nombreSesion;
 
+      // Las firmas (quien entrega y quien recibe) son obligatorias y se piden ANTES de registrar la salida.
+      // Si se cancela alguna, no se registra nada. Al editar se conservan las firmas que ya tenía.
+      if (!this.modoEdicion) {
+        this.cargando = false;
+        this.cdRef.detectChanges();
+        const firmas = await this.pedirFirmasAntes(resumenFirma, nombreUsuario);
+        if (!firmas) {
+          await this.mostrarAlerta('Falta la firma', 'Sin la firma de quien entrega y del cliente no se puede registrar el despacho. No se guardó nada.');
+          return;
+        }
+        this.firmaEntrega = firmas.entrega;
+        this.firmaEntregaFecha = firmas.fecha;
+        this.firmaCliente = firmas.cliente;
+        this.firmaFecha = firmas.fecha;
+        this.cargando = true;
+        this.cdRef.detectChanges();
+      }
+
       const cilindrosPayload = this.listaCilindros.map((item, indice) => ({
         // La firma del cliente se guarda una sola vez (en el primer cilindro) para no repetir la imagen
         ...(indice === 0 && this.firmaCliente ? { firma_cliente: this.firmaCliente, firma_fecha: this.firmaFecha || new Date().toISOString() } : {}),
@@ -1402,28 +1434,15 @@ export class SalidaPage implements OnInit {
         this.origenOriginalPorSerie = new Map();
         this.navCtrl.back();
       } else {
-        const { data: creada, error } = await this.supabaseService.supabase
+        const { error } = await this.supabaseService.supabase
           .from('salida_cilindros')
-          .insert([datosSalida])
-          .select('id')
-          .single();
+          .insert([datosSalida]);
 
         if (error) throw error;
 
         this.limpiarFormulario();
 
-        // El cliente firma en la pantalla para validar la entrega (igual que en el Recojo).
-        // Si no firma, el despacho queda registrado y se puede firmar después desde el Historial.
-        const firmas = await this.pedirYGuardarFirma(creada?.id, cilindrosPayload, resumenFirma, nombreUsuario);
-
-        await this.mostrarAlerta(
-          '¡Éxito!',
-          firmas === 2
-            ? 'El despacho se registró y quedó firmado por quien entrega y por el cliente.'
-            : firmas === 1
-              ? 'El despacho se registró con una sola firma. Puedes completar la otra desde el Historial de Despachos.'
-              : 'El despacho se registró sin firmas. Puedes firmarlo después desde el Historial de Despachos.'
-        );
+        await this.mostrarAlerta('¡Éxito!', 'El despacho se registró y quedó firmado por quien entrega y por el cliente.');
       }
 
     } catch (err: any) {
@@ -1540,61 +1559,39 @@ export class SalidaPage implements OnInit {
   }
 
   /**
-   * Pide las DOS firmas del comprobante, una después de otra, y las guarda dentro de los cilindros
-   * de la salida (primer cilindro, junto a registrado_por, sin migración):
+   * Pide las DOS firmas del despacho ANTES de registrarlo, una después de otra:
    *   1) quien ENTREGA (el usuario que registra el despacho)  -> firma_entrega
-   *   2) el CLIENTE que recibe                                -> firma_cliente
-   * Cada una se puede dejar para después (botón de la esquina) y firmarse desde el Historial.
-   * Devuelve cuántas firmas quedaron guardadas (0, 1 o 2).
+   *   2) el CLIENTE / proveedor que recibe                    -> firma_cliente
+   * Ambas son obligatorias: si se cancela cualquiera devuelve null y el despacho no se registra.
+   * Las firmas se guardan dentro de los cilindros de la salida (primer cilindro), sin migración.
    */
-  private async pedirYGuardarFirma(
-    salidaId: any,
-    cilindros: any[],
+  private async pedirFirmasAntes(
     resumen: { etiqueta: string; nombre: string; items: { izq: string; der?: string }[]; total: string },
     nombreEntrega: string
-  ): Promise<number> {
-    if (!salidaId) return 0;
-
-    const firmaEnt = await this.pedirFirmaCliente({
+  ): Promise<{ entrega: string; cliente: string; fecha: string } | null> {
+    const entrega = await this.pedirFirmaCliente({
       titulo: 'Firma de quien entrega',
-      intro: 'Quien entrega los cilindros firma en la pantalla (paso 1 de 2).',
+      intro: 'Quien entrega los cilindros firma en la pantalla antes de registrar el despacho (paso 1 de 2).',
       etiqueta: 'Entregado por',
       nombre: nombreEntrega || 'Usuario',
       items: resumen.items,
       total: resumen.total,
-      textoSalir: 'Firmar después'
+      textoSalir: 'Cancelar'
     });
+    if (!entrega) return null;
 
-    const firmaCli = await this.pedirFirmaCliente({
+    const cliente = await this.pedirFirmaCliente({
       titulo: 'Firma del cliente',
-      intro: `El ${resumen.etiqueta.toLowerCase()} confirma la recepción de los cilindros firmando en la pantalla (paso 2 de 2).`,
+      intro: `El ${resumen.etiqueta.toLowerCase()} confirma la recepción de los cilindros firmando en la pantalla (paso 2 de 2). Al confirmar se registra el despacho.`,
       etiqueta: resumen.etiqueta,
       nombre: resumen.nombre,
       items: resumen.items,
       total: resumen.total,
-      textoSalir: 'Firmar después'
+      textoSalir: 'Cancelar'
     });
+    if (!cliente) return null;
 
-    if (!firmaEnt && !firmaCli) return 0;
-
-    try {
-      const ahora = new Date().toISOString();
-      const conFirmas = cilindros.map((c: any, i: number) => i === 0 ? {
-        ...c,
-        ...(firmaEnt ? { firma_entrega: firmaEnt, firma_entrega_fecha: ahora } : {}),
-        ...(firmaCli ? { firma_cliente: firmaCli, firma_fecha: ahora } : {})
-      } : c);
-      const { error } = await this.supabaseService.supabase
-        .from('salida_cilindros')
-        .update({ cilindros_egresados: conFirmas })
-        .eq('id', salidaId);
-      if (error) throw error;
-      return (firmaEnt ? 1 : 0) + (firmaCli ? 1 : 0);
-    } catch (err) {
-      console.error('No se pudieron guardar las firmas:', err);
-      this.mostrarToast('No se pudieron guardar las firmas. Fírmalas después desde el Historial.', 'warning');
-      return 0;
-    }
+    return { entrega, cliente, fecha: new Date().toISOString() };
   }
 
   // ===================== PRÉSTAMO =====================

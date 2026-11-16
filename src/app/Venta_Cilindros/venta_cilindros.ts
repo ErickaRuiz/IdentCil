@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { NavController, AlertController, ToastController } from '@ionic/angular';
 import { SupabaseService } from '../services/supabase';
+import { ExportadorArchivosService } from '../services/exportador-archivos';
 import { cargarEstados, estaDentro, haSalido, normalizarSerie, EstadoCilindro } from '../services/cilindro-estado';
 import {
   IonHeader,
@@ -185,7 +186,8 @@ export class VentaCilindrosPage implements OnInit {
     private navCtrl: NavController,
     private alertCtrl: AlertController,
     private toastCtrl: ToastController,
-    private cdRef: ChangeDetectorRef
+    private cdRef: ChangeDetectorRef,
+    private archivos: ExportadorArchivosService
   ) {
     addIcons({
       arrowBackOutline,
@@ -941,29 +943,12 @@ export class VentaCilindrosPage implements OnInit {
     const logo = await this.cargarLogo();
     const doc = formato === 'a4' ? this.pdfA4(v, logo) : this.pdfTicket(v, logo);
 
+    const nombre = `${formato === 'a4' ? 'comprobante' : 'ticket'}_${v.codigo}.pdf`;
     if (accion === 'descargar') {
-      doc.save(`${formato === 'a4' ? 'comprobante' : 'ticket'}_${v.codigo}.pdf`);
+      await this.archivos.exportarPdf(doc, nombre);
     } else {
-      this.imprimirDoc(doc);
+      await this.archivos.imprimirPdf(doc, nombre);
     }
-  }
-
-  /** Abre el diálogo de impresión con el PDF generado. */
-  private imprimirDoc(doc: jsPDF) {
-    const url = String(doc.output('bloburl'));
-    const iframe = document.createElement('iframe');
-    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
-    iframe.src = url;
-    iframe.onload = () => {
-      try {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-      } catch {
-        window.open(url, '_blank');
-      }
-    };
-    document.body.appendChild(iframe);
-    setTimeout(() => iframe.remove(), 120000);
   }
 
   private fmtFecha(d: Date): string {
