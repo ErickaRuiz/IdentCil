@@ -191,8 +191,11 @@ export class DetectorCilindrosService {
 }
 
 /** Serie que conviene proponer al operario: la resuelta contra el inventario, si la hay. */
-export function seriePropuesta(analisis: AnalisisCilindro): string {
-  return analisis.match.resolved_serial || analisis.data.numero_serie.value || '';
+export function seriePropuesta(
+  analisis: AnalisisCilindro): 
+  string {
+  return analisis.match.resolved_serial || 
+  analisis.data.numero_serie.value || '';
 }
 
 /** Mensaje principal para el operario según los motivos de revisión. */

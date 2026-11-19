@@ -116,6 +116,10 @@ export class RegistroCilindrosPage {
   cilindroExistente: any = null;
   private debounceSerieTimeout: any = null;
 
+  // true cuando se llegó a modo edición desde el aviso de serie duplicada
+  // (en ese caso, tras actualizar, el operario se queda en el formulario)
+  private editandoDesdeDuplicado: boolean = false;
+
   // Lista original de clientes
   listaClientes: any[] = [];
 
@@ -169,6 +173,7 @@ export class RegistroCilindrosPage {
     if (id) {
       this.cilindroId = id;
       this.esEdicion = true;
+      this.editandoDesdeDuplicado = false;
       this.textoBotonGuardar = 'ACTUALIZAR CILINDRO';
 
       // Ejecutar la carga de clientes y de cilindro al mismo tiempo para ganar velocidad
@@ -405,7 +410,8 @@ export class RegistroCilindrosPage {
         return;
       }
 
-      const esOtroRegistro = !!data && (!this.esEdicion || data.id !== this.cilindroId);
+      // String() porque el id de la BD puede ser número y el de la ruta es string
+      const esOtroRegistro = !!data && (!this.esEdicion || String(data.id) !== String(this.cilindroId));
 
       if (esOtroRegistro) {
         this.serieDuplicada = true;
@@ -434,6 +440,7 @@ export class RegistroCilindrosPage {
 
     this.cilindroId = this.cilindroExistente.id;
     this.esEdicion = true;
+    this.editandoDesdeDuplicado = true;
     this.textoBotonGuardar = 'ACTUALIZAR CILINDRO';
 
     this.aplicarDatosCilindro(this.cilindroExistente);
@@ -505,7 +512,7 @@ export class RegistroCilindrosPage {
 
     if (errorVerificacion) {
       console.error('Error al re-verificar la serie antes de guardar:', errorVerificacion);
-    } else if (existente && (!this.esEdicion || existente.id !== this.cilindroId)) {
+    } else if (existente && (!this.esEdicion || String(existente.id) !== String(this.cilindroId))) {
       await this.verificarSerieDuplicada();
       alert('Este número de serie ya está registrado. Revisa la información mostrada.');
       return;
@@ -545,7 +552,13 @@ export class RegistroCilindrosPage {
 
         if (error) throw error;
         alert('¡Cilindro actualizado exitosamente!');
-        this.navCtrl.back();
+        if (this.editandoDesdeDuplicado) {
+          // Venía de una serie duplicada mientras registraba: se queda para seguir registrando
+          this.limpiarFormulario();
+        } else {
+          // Venía del listado: regresa a la lista
+          this.navCtrl.back();
+        }
       } else {
         const { error } = await this.supabaseService.supabase
           .from('cilindros')
@@ -562,8 +575,12 @@ export class RegistroCilindrosPage {
   }
 
   limpiarFormulario() {
+    if (this.debounceSerieTimeout) {
+      clearTimeout(this.debounceSerieTimeout);
+    }
     this.cilindroId = null;
     this.esEdicion = false;
+    this.editandoDesdeDuplicado = false;
     this.textoBotonGuardar = 'REGISTRAR CILINDRO';
     this.cilindro = {
       id: null,

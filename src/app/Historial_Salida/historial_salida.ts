@@ -42,8 +42,7 @@ import {
   cashOutline,
   hourglassOutline,
   checkmarkCircleOutline,
-  alertCircleOutline
-} from 'ionicons/icons';
+  alertCircleOutline, cardOutline } from 'ionicons/icons';
 
 import { SupabaseService } from '../services/supabase';
 import { normalizarSerie } from '../services/cilindro-estado';
@@ -118,6 +117,8 @@ export class HistorialSalidasPage {
   // --- Detalle / Modal ---
   modalDetalleAbierto: boolean = false;
   itemSeleccionado: any = null;
+  // Nombre de quien entregó (usuario que registró la salida), para el bloque de firmas del detalle
+  nombreEntregaDetalle: string = '';
 
   // Solo estos dos correos pueden eliminar un registro de salida; el resto
   // ni siquiera ve el botón de eliminar en las tarjetas.
@@ -138,7 +139,7 @@ export class HistorialSalidasPage {
     private exportador: ExportadorArchivosService,
     private identificacionFoto: IdentificacionFotoService
   ) {
-    addIcons({ downloadOutline, eyeOutline, arrowBackOutline, documentTextOutline, timeOutline, createOutline, trashOutline, addCircleOutline, checkmarkDoneOutline, qrCodeOutline, cameraOutline, calendarOutline, locationOutline, businessOutline, personOutline, flaskOutline, chevronForwardOutline, readerOutline, swapHorizontalOutline, cashOutline, hourglassOutline, checkmarkCircleOutline, alertCircleOutline });
+    addIcons({arrowBackOutline,qrCodeOutline,cameraOutline,documentTextOutline,calendarOutline,businessOutline,swapHorizontalOutline,locationOutline,personOutline,hourglassOutline,cashOutline,flaskOutline,readerOutline,createOutline,eyeOutline,trashOutline,chevronForwardOutline,cardOutline,downloadOutline,timeOutline,addCircleOutline,checkmarkDoneOutline,checkmarkCircleOutline,alertCircleOutline});
   }
 
   ionViewWillEnter() {
@@ -285,6 +286,8 @@ export class HistorialSalidasPage {
           almacen_id,
           almacen_destino_id,
           observacion,
+          responsable_recojo,
+          dni_responsable_recojo,
           cilindros_egresados,
           cliente_id,
           usuario_id,${extra}
@@ -339,6 +342,17 @@ export class HistorialSalidasPage {
     if (tipo === 'ASIGNACION' || tipo === 'PROVEEDOR') return 'ELECTRAMETAL';
     if (tipo === 'DEVOLUCION') return 'CLIENTE';
     if (tipo === 'DEVOLUCION_PROVEEDOR') return 'PROVEEDOR';
+    return '';
+  }
+
+  /** Tipo de despacho de la salida (según lo guardado en sus cilindros): ASIGNACIÓN, DEVOLUCIÓN, etc. ('' si no se guardó). */
+  etiquetaTipoDespacho(item: any): string {
+    const cils: any[] = Array.isArray(item?.cilindros_egresados) ? item.cilindros_egresados : [];
+    const tipo = String(cils.find((c: any) => c?.tipo_despacho)?.tipo_despacho || '').toUpperCase();
+    if (tipo === 'ASIGNACION') return 'ASIGNACIÓN';
+    if (tipo === 'DEVOLUCION') return 'DEVOLUCIÓN';
+    if (tipo === 'PROVEEDOR') return 'ENVÍO A PROVEEDOR';
+    if (tipo === 'DEVOLUCION_PROVEEDOR') return 'DEVOLUCIÓN A PROVEEDOR';
     return '';
   }
 
@@ -989,6 +1003,13 @@ export class HistorialSalidasPage {
     return email || 'Usuario no identificado';
   }
 
+  /** Nombre de quien entregó: el guardado con la salida o, si no hay, el del usuario que la registró. */
+  private async nombreEntrega(item: any): Promise<string> {
+    const guardado = (Array.isArray(item?.cilindros_egresados) ? item.cilindros_egresados : [])
+      .find((c: any) => c?.registrado_por)?.registrado_por;
+    return guardado ? String(guardado) : await this.nombreUsuario(item?.usuario_id);
+  }
+
   async descargarComprobante(item: any, event?: Event) {
     event?.stopPropagation();
     if (!item) return;
@@ -1078,8 +1099,6 @@ export class HistorialSalidasPage {
     };
 
     const fecha = new Date(item.created_at);
-    const fechaTxt = isNaN(fecha.getTime()) ? '-' :
-      fecha.toLocaleDateString('es-PE', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
     const horaTxt = isNaN(fecha.getTime()) ? '-' :
       fecha.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: true });
     const numero = String(item.id ?? '').padStart(6, '0');
@@ -1120,44 +1139,96 @@ export class HistorialSalidasPage {
     doc.line(M, y, ANCHO - M, y);
     y += 8;
 
-    // --- Datos de la salida y del cliente ---
-    const fila = (etiqueta: string, valor: string) => {
-      const lineas: string[] = doc.splitTextToSize(valor || '-', ANCHO - M * 2 - 42);
-      asegurarEspacio(lineas.length * 5 + 2);
+    // --- Datos de la salida y del cliente (formato boleta: 2 columnas, compacto) ---
+    const COL_W = (ANCHO - M * 2 - 6) / 2;   // ancho de cada columna
+    const X_IZQ = M;
+    const X_DER = M + COL_W + 6;
+    const LABEL_W = 36;                       // ancho reservado para la etiqueta
+
+    // Dibuja una celda (etiqueta + valor con salto de línea) y devuelve cuántas líneas ocupó
+    const celda = (x: number, etiqueta: string, valor: string): number => {
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      doc.text(`${etiqueta}:`, M, y);
+      doc.setFontSize(8);
+      const etiquetaTxt = `${etiqueta}:`;
+      const xValor = x + Math.max(LABEL_W, doc.getTextWidth(etiquetaTxt) + 2);
+      doc.text(etiquetaTxt, x, y);
       doc.setFont('helvetica', 'normal');
-      doc.text(lineas, M + 42, y);
-      y += lineas.length * 5 + 1.5;
+      const lineas: string[] = doc.splitTextToSize(valor || '-', COL_W - (xValor - x));
+      doc.text(lineas, xValor, y);
+      return lineas.length;
+    };
+
+    // Fila con una o dos celdas. Si falta la de la derecha, la izquierda ocupa la fila sola.
+    const par = (izq: [string, string], der?: [string, string]) => {
+      asegurarEspacio(10);
+      const l1 = celda(X_IZQ, izq[0], izq[1]);
+      const l2 = der ? celda(X_DER, der[0], der[1]) : 1;
+      y += Math.max(l1, l2) * 3.8 + 1.4;
     };
 
     const docProveedor = this.datoProveedor(item, 'destino_documento');
     const clienteDoc = item?.clientes
       ? `${this.etiquetaDocumento(item)}: ${item.clientes.num_documento || '-'}`
       : (docProveedor ? `RUC: ${docProveedor}` : '-');
+    const etiquetaEntidad = item?.clientes || !this.datoProveedor(item, 'destino_nombre') ? 'Cliente / Empresa' : 'Proveedor';
+    const fechaCorta = isNaN(fecha.getTime()) ? '-' : fecha.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
-    fila('Registrado por', usuario);
-    fila('Fecha de salida', fechaTxt);
-    fila('Hora de salida', horaTxt);
-    fila(item?.clientes || !this.datoProveedor(item, 'destino_nombre') ? 'Cliente / Empresa' : 'Proveedor', this.obtenerNombreEntidad(item));
-    fila(item?.clientes ? this.etiquetaDocumento(item) : 'RUC', (clienteDoc.split(': ')[1] || '-'));
-    fila('Dirección / Ubicación', this.obtenerDireccionEntidad(item) || 'No registrada');
-    fila('Salió del almacén', this.obtenerNombreAlmacen(item));
-    fila('Estado al despachar', estadoTxt);
+    par(['Registrado por', usuario], ['Fecha y hora', `${fechaCorta} · ${horaTxt}`]);
+    par([etiquetaEntidad, this.obtenerNombreEntidad(item)], [item?.clientes ? this.etiquetaDocumento(item) : 'RUC', (clienteDoc.split(': ')[1] || '-')]);
+    par(['Dirección / Ubicación', this.obtenerDireccionEntidad(item) || 'No registrada'], ['Salió del almacén', this.obtenerNombreAlmacen(item)]);
+    if (item?.responsable_recojo || item?.dni_responsable_recojo) {
+      par(['Responsable de recojo', String(item.responsable_recojo || '-')], ['DNI', String(item.dni_responsable_recojo || '-')]);
+    }
     const destino = this.obtenerNombreAlmacenDestino(item);
-    if (destino) fila('Transferido al almacén', destino);
-    y += 4;
+    par(['Estado al despachar', estadoTxt], destino ? ['Transferido al almacén', destino] : undefined);
+
+    // Préstamo y garantía en un recuadro (solo si la salida los tiene)
+    const vence = this.vencimientoDe(item);
+    const hayGarantia = this.tieneGarantia(item);
+    if (vence || hayGarantia) {
+      y += 1;
+      const filasCaja: Array<[[string, string], [string, string]?]> = [];
+      if (vence) {
+        filasCaja.push([
+          ['Préstamo', this.textoPrestamo(item)],
+          ['Vence', `${vence.toLocaleDateString('es-PE')} ${vence.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: true })}`]
+        ]);
+      }
+      if (hayGarantia) {
+        filasCaja.push([['Valor de garantía', this.montoGarantia(item, 'total')], item?.garantia_nota ? ['Detalle', String(item.garantia_nota)] : undefined]);
+      }
+      const altoCaja = filasCaja.length * 5.2 + 3;
+      asegurarEspacio(altoCaja + 4);
+      doc.setDrawColor(251, 207, 213);
+      doc.setFillColor(255, 245, 246);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(M, y - 1, ANCHO - M * 2, altoCaja, 2, 2, 'FD');
+      y += 3;
+      filasCaja.forEach(f => par(f[0], f[1]));
+      y += 1;
+    }
+    y += 3;
 
     // --- Tabla de cilindros ---
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.text(`Cilindros entregados (${cilindros.length})`, M, y);
-    y += 6;
+    // Sin título: solo se muestra la etiqueta del tipo de despacho (ej.: ASIGNACIÓN) cuando corresponde
+    const tipoDespacho = this.etiquetaTipoDespacho(item);
+    if (tipoDespacho) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      const anchoPill = doc.getTextWidth(tipoDespacho) + 6;
+      const esAsig = tipoDespacho === 'ASIGNACIÓN';
+      const esProv = tipoDespacho.includes('PROVEEDOR');
+      doc.setFillColor(...(esAsig ? [255, 228, 232] : esProv ? [254, 243, 199] : [219, 234, 254]) as [number, number, number]);
+      doc.roundedRect(M, y - 4.6, anchoPill, 6.4, 3, 3, 'F');
+      doc.setTextColor(...(esAsig ? [190, 18, 60] : esProv ? [180, 83, 9] : [29, 78, 216]) as [number, number, number]);
+      doc.text(tipoDespacho, M + 3, y - 0.2);
+      doc.setTextColor(0, 0, 0);
+      y += 6.5;
+    }
 
     const encabezadoTabla = () => {
       doc.setFillColor(253, 232, 236);
-      doc.rect(M, y - 4.5, ANCHO - M * 2, 7, 'F');
+      doc.rect(M, y - 4, ANCHO - M * 2, 6, 'F');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
       doc.text('N°', M + 2, y);
@@ -1165,7 +1236,7 @@ export class HistorialSalidasPage {
       doc.text('Tipo de gas', M + 46, y);
       doc.text('Capacidad', M + 90, y);
       doc.text('Estado', M + 124, y);
-      y += 6;
+      y += 5;
     };
     encabezadoTabla();
 
@@ -1183,39 +1254,19 @@ export class HistorialSalidasPage {
       doc.text(String(c?.tipo_gas || '-').toUpperCase(), M + 46, y);
       doc.text(this.obtenerCapacidadCilindro(c), M + 90, y);
       doc.text(estadoTxt, M + 124, y);
-      y += 6;
+      y += 5;
     });
-    y += 2;
+    y += 1;
 
-    // --- Resumen: unidades por tipo de gas y capacidad ---
-    const resumen = new Map<string, number>();
-
-    cilindros.forEach((c: any) => {
-      const capacidad = this.obtenerCapacidadCilindro(c);
-
-      const clave =
-        `${String(c?.tipo_gas || 'SIN GAS').toUpperCase()} · ` +
-        `${capacidad} · ${estadoTxt}`;
-
-      resumen.set(clave, (resumen.get(clave) || 0) + 1);
-    });
-
-    asegurarEspacio(14 + resumen.size * 5);
+    asegurarEspacio(14);
     doc.setDrawColor(203, 213, 225);
     doc.setLineWidth(0.3);
     doc.line(M, y, ANCHO - M, y);
-    y += 6;
+    y += 5;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
-    doc.text(`TOTAL DE UNIDADES: ${cilindros.length}`, M, y);
-    y += 6;
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-    resumen.forEach((cantidad, clave) => {
-      asegurarEspacio(6);
-      doc.text(`• ${cantidad} × ${clave}`, M + 2, y);
-      y += 5;
-    });
+    doc.text(`TOTAL (${cilindros.length})`, M, y);
+    y += 5;
 
     // --- Observación ---
     if (item.observacion) {
@@ -1228,8 +1279,8 @@ export class HistorialSalidasPage {
     }
 
     // --- Firmas ---
-    asegurarEspacio(40);
-    y += 22;
+    asegurarEspacio(42);
+    y += 18;
     doc.setDrawColor(100, 116, 139);
     doc.setLineWidth(0.3);
     doc.line(M + 6, y, M + 78, y);
@@ -1239,8 +1290,8 @@ export class HistorialSalidasPage {
     const firmaEnt = this.firmaDe(item, 'ENTREGA');
     const firmaImg = this.firmaDe(item, 'CLIENTE');
     try {
-      if (firmaEnt) doc.addImage(firmaEnt, 'PNG', M + 42 - 25, y - 21, 50, 20);
-      if (firmaImg) doc.addImage(firmaImg, 'PNG', ANCHO - M - 42 - 25, y - 21, 50, 20);
+      if (firmaEnt) doc.addImage(firmaEnt, 'PNG', M + 42 - 20, y - 17, 40, 16);
+      if (firmaImg) doc.addImage(firmaImg, 'PNG', ANCHO - M - 42 - 20, y - 17, 40, 16);
     } catch (e) {
       console.error('No se pudo incluir la firma en el PDF', e);
     }
@@ -1252,8 +1303,16 @@ export class HistorialSalidasPage {
     y += 5;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
-    doc.text(usuario, M + 42, y, { align: 'center' });
-    doc.text('Nombre, DNI y firma', ANCHO - M - 42, y, { align: 'center' });
+    // Nombre de quien entrega (usuario) y del cliente que recibe, bajo cada firma
+    const lineasEntrega: string[] = doc.splitTextToSize(usuario, 74).slice(0, 2);
+    const lineasCliente: string[] = doc.splitTextToSize(this.obtenerNombreEntidad(item), 74).slice(0, 2);
+    doc.text(lineasEntrega, M + 42, y, { align: 'center' });
+    doc.text(lineasCliente, ANCHO - M - 42, y, { align: 'center' });
+    y += (Math.max(lineasEntrega.length, lineasCliente.length) - 1) * 3.5;
+    if (clienteDoc && clienteDoc !== '-') {
+      y += 3.5;
+      doc.text(clienteDoc, ANCHO - M - 42, y, { align: 'center' });
+    }
     const fechaFirmaCli = this.firmaFechaDe(item, 'CLIENTE');
     const fechaFirmaEnt = this.firmaFechaDe(item, 'ENTREGA');
     if ((firmaImg && fechaFirmaCli) || (firmaEnt && fechaFirmaEnt)) {
@@ -1266,8 +1325,8 @@ export class HistorialSalidasPage {
     }
 
     // --- Aviso final: los comprobantes son internos ---
-    asegurarEspacio(16);
-    y += 14;
+    asegurarEspacio(12);
+    y += 9;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10);
     doc.setTextColor(255, 0, 0);
@@ -1312,7 +1371,16 @@ export class HistorialSalidasPage {
 
   verDetalle(item: any) {
     this.itemSeleccionado = item;
+    this.nombreEntregaDetalle = '';
     this.modalDetalleAbierto = true;
+
+    // El nombre del usuario puede requerir una consulta: se carga sin bloquear la apertura del detalle
+    this.nombreEntrega(item).then(nombre => {
+      if (this.itemSeleccionado === item) {
+        this.nombreEntregaDetalle = nombre;
+        this.cdRef.detectChanges();
+      }
+    });
   }
 
   cerrarDetalle() {

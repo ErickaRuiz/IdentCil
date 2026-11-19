@@ -53,7 +53,7 @@ import {
   logoWhatsapp,
   mailOutline,
   cashOutline,
-  waterOutline, qrCodeOutline, documentTextOutline, printOutline, openOutline, trashOutline } from 'ionicons/icons';
+  waterOutline, qrCodeOutline, documentTextOutline, printOutline, openOutline, trashOutline, swapHorizontalOutline, phonePortraitOutline, closeOutline } from 'ionicons/icons';
 import { SupabaseService } from '../services/supabase';
 import { ExportadorArchivosService } from '../services/exportador-archivos';
 import { Capacitor } from '@capacitor/core';
@@ -119,6 +119,7 @@ export class RecojoComponent {
 
   cargando: boolean = false;
   buscando: boolean = false;
+  cancelandoSaldo: boolean = false;
 
   // Almacenes disponibles para elegir a cuál regresa el cilindro
   listaAlmacenes: any[] = [];
@@ -187,6 +188,12 @@ export class RecojoComponent {
   modalPdfAbierto: boolean = false;
   pdfUrl: SafeResourceUrl | null = null;
   private pdfBlobUrl: string | null = null;
+  // Vista de la orden dentro de la app (en Android el visor de PDF no funciona dentro de la pantalla)
+  ordenVista: any = null;
+  vistaFecha: string = '';
+  vistaServicios: { nombre: string; costo: string }[] = [];
+  vistaTotal: string = '';
+  vistaFilas: { t: string; v: string }[] = [];
   private ordenPdfActual: any = null;
   // Algunos navegadores / WebView no muestran PDFs dentro de la pantalla (salen en blanco)
   pdfInlineSoportado: boolean = !Capacitor.isNativePlatform() && (navigator as any).pdfViewerEnabled !== false;
@@ -209,7 +216,7 @@ export class RecojoComponent {
     private sanitizer: DomSanitizer,
     private archivos: ExportadorArchivosService
   ) {
-    addIcons({documentTextOutline,printOutline,openOutline,trashOutline,searchOutline,qrCodeOutline,cameraOutline,timeOutline,personOutline,businessOutline,calendarOutline,cashOutline,cubeOutline,checkmarkDoneOutline,waterOutline,chevronForwardOutline,downloadOutline,alertCircleOutline,checkmarkCircleOutline,listOutline,logoWhatsapp,mailOutline});
+    addIcons({closeOutline,swapHorizontalOutline,phonePortraitOutline,documentTextOutline,printOutline,openOutline,trashOutline,searchOutline,qrCodeOutline,cameraOutline,timeOutline,personOutline,businessOutline,calendarOutline,cashOutline,cubeOutline,checkmarkDoneOutline,waterOutline,chevronForwardOutline,downloadOutline,alertCircleOutline,checkmarkCircleOutline,listOutline,logoWhatsapp,mailOutline});
   }
 
   ionViewWillEnter() {
@@ -465,6 +472,7 @@ export class RecojoComponent {
     // La firma del proveedor (confirma las órdenes de servicio) se pide ANTES de registrar el recojo.
     // Si se cancela, no se registra nada. Una sola firma vale para todas las órdenes.
     let firmaProveedor: string | null = null;
+    let firmaUsuarioRecojo: string | null = null;
     const filasConOrden = this.filasProveedor.filter(f => f.estado === 'Vacío' && !f.paraPH && this.serviciosDeFila(f).length > 0);
     if (filasConOrden.length > 0) {
       const serviciosFirma = filasConOrden.flatMap(f => this.serviciosDeFila(f).map(sv => ({
@@ -472,16 +480,18 @@ export class RecojoComponent {
         detalle: sv.detalle,
         costo: sv.costo
       })));
-      firmaProveedor = await this.pedirFirmaCliente({
+      const firmasProv = await this.pedirFirmasRecojo({
         cliente: prov.razon_social,
         serie: filasConOrden.map(f => f.serie).join(', '),
         servicios: serviciosFirma,
         total: serviciosFirma.reduce((tt, sv) => tt + sv.costo, 0)
-      });
-      if (!firmaProveedor) {
-        await this.mostrarAlerta('Falta la firma', 'Sin la firma no se puede registrar el recojo. No se guardó nada.');
+      }, 'Proveedor', await this.nombreUsuarioActual());
+      if (!firmasProv) {
+        await this.mostrarAlerta('Falta la firma', 'Sin la firma de quien recoge y del proveedor no se puede registrar el recojo. No se guardó nada.');
         return;
       }
+      firmaUsuarioRecojo = firmasProv.usuario;
+      firmaProveedor = firmasProv.cliente;
     }
 
     this.cargando = true;
@@ -593,6 +603,7 @@ export class RecojoComponent {
       if (firmaProveedor) {
         for (const o of ordenesCreadas) {
           if (o.id) await this.guardarFirmaOrden(o.id, firmaProveedor);
+          if (o.id && firmaUsuarioRecojo) await this.guardarFirmaUsuarioOrden(o.id, firmaUsuarioRecojo);
         }
       }
 
@@ -620,6 +631,7 @@ export class RecojoComponent {
           telefono,
           email,
           usuario,
+          firmaUsuario: firmaUsuarioRecojo,
           firma: firmaProveedor
         })));
       }
@@ -745,10 +757,13 @@ export class RecojoComponent {
    * (de 00:00 a 24:00, hora local) o, si hay algo escrito en el buscador, los de cualquier
    * fecha que coincidan con la serie o el cliente. La búsqueda NO distingue mayúsculas de minúsculas.
    */
-  async cargarRecojosDelDia() {
+  async cargarRecojosDelDia(silencioso: boolean = false) {
     const seq = ++this.cargaHistorialSeq;
-    this.cargandoHistorial = true;
-    this.cdRef.detectChanges();
+    // En modo silencioso no se muestra el spinner: así la tabla no se destruye y el scroll se conserva
+    if (!silencioso) {
+      this.cargandoHistorial = true;
+      this.cdRef.detectChanges();
+    }
 
     try {
       let consulta = this.supabase.supabase.from('recojos').select('*');
@@ -821,21 +836,38 @@ export class RecojoComponent {
     event?.stopPropagation();
     if (!r?.id || r._eliminando) return;
 
+    // Guardar dónde estaba la pantalla (scroll horizontal de la tabla y vertical del modal)
+    const el = event?.target as HTMLElement | null;
+    const contenido: any = el?.closest('ion-content');
+    const tabla = el?.closest('.tabla-scroll') as HTMLElement | null;
+    const izquierda = tabla?.scrollLeft ?? 0;
+    const arriba = (await contenido?.getScrollElement?.())?.scrollTop ?? 0;
+
+    const restaurar = () => setTimeout(() => {
+      if (tabla) tabla.scrollLeft = izquierda;
+      contenido?.scrollToPoint?.(0, arriba, 0);
+    }, 0);
+
     const alert = await this.alertController.create({
       header: 'Eliminar recojo',
       message: `¿Eliminar el recojo del cilindro ${r.codigo_qr} (${r._fecha} ${r._hora})? ` +
         `También se quitará su reingreso al almacén y su orden de servicio, y el cilindro volverá a figurar como salido.`,
       buttons: [
         { text: 'Cancelar', role: 'cancel' },
-        {
-          text: 'Eliminar',
-          role: 'destructive',
-          handler: () => { this.ejecutarEliminarRecojo(r); }
-        }
+        { text: 'Eliminar', role: 'destructive' }
       ]
     });
     await alert.present();
+
+    const { role } = await alert.onDidDismiss();
+    if (role === 'destructive') {
+      await this.ejecutarEliminarRecojo(r);
+    }
+    restaurar();   // al cancelar, al cerrar tocando fuera o al terminar de eliminar
   }
+
+  /** Para que Angular no recree las filas de la tabla al recargar el historial. */
+  porId(_: number, r: any) { return r.id; }
 
   private async ejecutarEliminarRecojo(r: any) {
     r._eliminando = true;
@@ -899,14 +931,83 @@ export class RecojoComponent {
         throw new Error('No se pudo eliminar el recojo (sin permiso).');
       }
 
-      this.mostrarToast(`Recojo eliminado. El cilindro ${r.codigo_qr} vuelve a figurar como salido.`, 'success');
-      await this.cargarRecojosDelDia();
+      // 4) Si para este recojo se había cancelado el saldo de la salida, la deuda vuelve como estaba
+      const deudaRestaurada = await this.restaurarDeudaDeSalida(serie, fechaRecojo);
+
+      this.mostrarToast(
+        `Recojo eliminado. El cilindro ${r.codigo_qr} vuelve a figurar como salido` +
+        (deudaRestaurada ? ' y su deuda volvió como estaba.' : '.'),
+        'success'
+      );
+      await this.cargarRecojosDelDia(true);
     } catch (err: any) {
       console.error('Error al eliminar el recojo:', err);
       this.mostrarToast('No se pudo eliminar el recojo: ' + (err?.message || ''), 'danger');
     } finally {
       r._eliminando = false;
       this.cdRef.detectChanges();
+    }
+  }
+
+  /**
+   * Deshace la cancelación del saldo (ver ejecutarCancelarSaldo) de la salida de la que salió el cilindro:
+   * devuelve lo que había dejado a cuenta y lo que restaba por pagar, y quita la línea de la nota.
+   * Devuelve true si había una cancelación que deshacer. Si falla, avisa pero no detiene la eliminación.
+   */
+  private async restaurarDeudaDeSalida(serie: string, fechaRecojo: number): Promise<boolean> {
+    try {
+      const db = this.supabase.supabase;
+      const { data, error } = await db
+        .from('salida_cilindros')
+        .select('*')
+        .like('garantia_nota', '%cancelado el%');
+      if (error) throw error;
+
+      const tiempo = (sal: any): number => {
+        const v = sal.created_at || sal.fecha_salida || sal.fecha_registro || sal.fecha;
+        return v ? new Date(v).getTime() : NaN;
+      };
+
+      // Salidas de ese cilindro que tienen un saldo cancelado y que fueron hechas antes del recojo
+      const candidatas = (data || []).filter((sal: any) => {
+        const t = tiempo(sal);
+        return Array.isArray(sal.cilindros_egresados) &&
+          sal.cilindros_egresados.some((x: any) =>
+            normalizarSerie(x?.numero_serie || x?.numeroSerie || x?.serie || '') === serie) &&
+          (!isFinite(t) || t <= fechaRecojo);
+      });
+      if (candidatas.length === 0) return false;
+      const sal = candidatas.reduce((a: any, b: any) => (tiempo(b) > tiempo(a) ? b : a));
+
+      // La última línea "Saldo S/ X cancelado el ... (antes dejó a cuenta S/ Y)" de la nota
+      const lineas: string[] = String(sal.garantia_nota || '').split(' · ');
+      let idx = -1;
+      for (let i = lineas.length - 1; i >= 0; i--) {
+        if (/^Saldo .+ cancelado el /.test(lineas[i])) { idx = i; break; }
+      }
+      if (idx < 0) return false;
+
+      const montos = lineas[idx].match(/Saldo\D*([\d.]+) cancelado el .*antes dejó a cuenta\D*([\d.]+)/);
+      if (!montos) return false;
+      const restanteAntes = parseFloat(montos[1]);
+      const aCuentaAntes = parseFloat(montos[2]);
+      if (!isFinite(restanteAntes) || !isFinite(aCuentaAntes)) return false;
+
+      lineas.splice(idx, 1);
+      const { error: errUpd } = await db
+        .from('salida_cilindros')
+        .update({
+          garantia_monto: aCuentaAntes,
+          garantia_restante: restanteAntes,
+          garantia_nota: lineas.filter(x => !!x).join(' · ') || null
+        })
+        .eq('id', sal.id);
+      if (errUpd) throw errUpd;
+      return true;
+    } catch (err: any) {
+      console.error('No se pudo devolver la deuda de la salida:', err);
+      this.mostrarToast('El recojo se eliminó, pero no se pudo devolver la deuda de la salida: ' + (err?.message || ''), 'warning');
+      return false;
     }
   }
 
@@ -1146,6 +1247,84 @@ export class RecojoComponent {
   formatoMontoPrestamo(moneda: string, n: any): string {
     const simbolo = moneda === 'USD' ? 'US$' : 'S/';
     return `${simbolo} ${Number(n).toFixed(2)}`;
+  }
+
+  /** Lo que aún resta por pagar de la salida (0 si no hay garantía o ya está cancelado). */
+  saldoPendiente(p: any): number {
+    if (!p || p.total === null || p.aCuenta === null) return 0;
+    const r = p.restante !== null && p.restante !== undefined ? Number(p.restante) : Number(p.total) - Number(p.aCuenta);
+    return isFinite(r) && r > 0 ? Math.round(r * 100) / 100 : 0;
+  }
+
+  // --- Ventana (al centro) para elegir cómo pagó el cliente el saldo ---
+  modalPagoAbierto: boolean = false;
+  pagoPendiente: any = null;
+  pagoSaldo: number = 0;
+
+  /** Abre la ventana para elegir cómo pagó el cliente (Efectivo, Transferencia o Yape/Plin). */
+  cancelarSaldo(p: any) {
+    const saldo = this.saldoPendiente(p);
+    if (!saldo || !p?.salidaId || this.cancelandoSaldo) return;
+    this.pagoPendiente = p;
+    this.pagoSaldo = saldo;
+    this.modalPagoAbierto = true;
+  }
+
+  /** Se eligió el medio de pago: se cierra la ventana y se registra el pago. */
+  elegirMedioPago(medio: string) {
+    const p = this.pagoPendiente;
+    const saldo = this.pagoSaldo;
+    this.modalPagoAbierto = false;
+    if (!p) return;
+    this.ejecutarCancelarSaldo(p, saldo, medio);
+  }
+
+  cerrarModalPago() {
+    this.modalPagoAbierto = false;
+  }
+
+  /**
+   * Cancela el saldo: el monto a cuenta pasa a ser el total y lo que resta queda en 0 (así cuadran los montos
+   * que exige la base). Lo que había dejado a cuenta antes queda anotado, con la fecha y el detalle del pago.
+   */
+  private async ejecutarCancelarSaldo(p: any, saldo: number, detalle: string) {
+    this.cancelandoSaldo = true;
+    this.cdRef.detectChanges();
+
+    try {
+      const { data: sal, error: errLeer } = await this.supabase.supabase
+        .from('salida_cilindros')
+        .select('garantia_nota')
+        .eq('id', p.salidaId)
+        .maybeSingle();
+      if (errLeer) throw errLeer;
+
+      const linea = `Saldo ${this.formatoMontoPrestamo(p.moneda, saldo)} cancelado el ${this.formatoFechaHora(new Date())}` +
+        ` (antes dejó a cuenta ${this.formatoMontoPrestamo(p.moneda, p.aCuenta)})` +
+        (detalle ? ` (${detalle})` : '');
+      const nota = [sal?.garantia_nota, linea].filter((x: any) => !!x).join(' · ');
+
+      const { error } = await this.supabase.supabase
+        .from('salida_cilindros')
+        .update({ garantia_monto: Number(p.total), garantia_restante: 0, garantia_nota: nota })
+        .eq('id', p.salidaId);
+      if (error) throw error;
+
+      // Se refleja en pantalla en todos los cilindros que comparten esa salida
+      [this.cilindroEncontrado, ...this.cilindrosEnSalida].forEach((c: any) => {
+        if (c?._prestamo?.salidaId === p.salidaId) {
+          c._prestamo.aCuenta = Number(p.total);
+          c._prestamo.restante = 0;
+        }
+      });
+      this.mostrarToast('Saldo cancelado. Ya puedes registrar el recojo.', 'success');
+    } catch (err: any) {
+      console.error('No se pudo registrar el pago del saldo:', err);
+      this.mostrarToast('No se pudo registrar el pago: ' + (err?.message || 'Intente de nuevo'), 'danger');
+    } finally {
+      this.cancelandoSaldo = false;
+      this.cdRef.detectChanges();
+    }
   }
 
   /**
@@ -1490,11 +1669,13 @@ export class RecojoComponent {
       // La firma del cliente se pide ANTES de registrar el recojo. Sin firma no se registra nada.
       this.cargando = false;
       this.cdRef.detectChanges();
-      orden.firma = await this.pedirFirmaCliente(orden);
-      if (!orden.firma) {
-        await this.mostrarAlerta('Falta la firma', 'Sin la firma del cliente no se puede registrar el recojo. No se guardó nada.');
+      const firmas = await this.pedirFirmasRecojo(orden, 'Cliente', orden.usuario);
+      if (!firmas) {
+        await this.mostrarAlerta('Falta la firma', 'Sin la firma de quien recoge y del cliente no se puede registrar el recojo. No se guardó nada.');
         return;
       }
+      orden.firmaUsuario = firmas.usuario;
+      orden.firma = firmas.cliente;
       this.cargando = true;
       this.cdRef.detectChanges();
 
@@ -1533,6 +1714,9 @@ export class RecojoComponent {
       // 4) La firma ya se pidió antes de registrar: se guarda en la orden de servicio
       if (orden.id && orden.firma) {
         await this.guardarFirmaOrden(orden.id, orden.firma);
+      }
+      if (orden.id && orden.firmaUsuario) {
+        await this.guardarFirmaUsuarioOrden(orden.id, orden.firmaUsuario);
       }
 
       await this.ofrecerComprobante(comprobante, orden);
@@ -1628,6 +1812,21 @@ export class RecojoComponent {
       }
     }
     return email || 'Usuario no identificado';
+  }
+
+  /** Nombre del usuario que registró algo (por su id), buscando en la tabla de perfiles. '' si no se encuentra. */
+  private async nombreUsuarioPorId(id: any): Promise<string> {
+    for (const tabla of ['perfiles', 'usuarios', 'profiles']) {
+      try {
+        const { data, error } = await this.supabase.supabase.from(tabla).select('*').eq('id', id).maybeSingle();
+        if (!error && data) {
+          const n = (data as any).nombre_completo || (data as any).nombre || (data as any).nombres
+            || (data as any).full_name || (data as any).name || (data as any).email || (data as any).correo;
+          if (n) return String(n);
+        }
+      } catch { /* la tabla puede no existir */ }
+    }
+    return '';
   }
 
   /**
@@ -1941,6 +2140,8 @@ export class RecojoComponent {
       telefono,
       email,
       usuario: comprobante?.usuario || '',
+      clienteDocumento: comprobante?.cliente?.documento || '',
+      firmaUsuario: null as string | null,
       firma: null as string | null
     };
   }
@@ -1985,16 +2186,77 @@ export class RecojoComponent {
     }
   }
 
+  /** Guarda la firma de quien recoge (usuario) en la orden. Va aparte de la del cliente: si la columna no existe, solo avisa. */
+  private async guardarFirmaUsuarioOrden(ordenId: number, firma: string) {
+    try {
+      const { error } = await this.supabase.supabase
+        .from('ordenes_servicio')
+        .update({ firma_usuario: firma })
+        .eq('id', ordenId);
+      if (error) throw error;
+    } catch (err) {
+      console.error('No se pudo guardar la firma de quien recoge:', err);
+      this.mostrarToast('No se pudo guardar la firma de quien recoge en el sistema.', 'warning');
+    }
+  }
+
   // ===== FIRMA DEL CLIENTE EN PANTALLA =====
 
-  pedirFirmaCliente(orden: any): Promise<string | null> {
+  // Mientras el modal de firma se está cerrando (animación), la siguiente firma debe esperar;
+  // si no, el cierre del modal anterior cancelaba la segunda firma.
+  private esperandoCierreModal: Promise<void> | null = null;
+  private terminarEsperaCierre: (() => void) | null = null;
+
+  async pedirFirmaCliente(orden: any): Promise<string | null> {
+    if (this.esperandoCierreModal) {
+      // Tope de seguridad por si el evento de cierre nunca llega
+      await Promise.race([
+        this.esperandoCierreModal,
+        new Promise<void>(res => setTimeout(res, 1000))
+      ]);
+      this.esperandoCierreModal = null;
+      this.terminarEsperaCierre = null;
+    }
+
     this.ordenPorFirmar = orden;
     this.hayFirma = false;
-    return new Promise(resolve => {
+    return new Promise<string | null>(resolve => {
       this.resolverFirma = resolve;
       this.modalFirmaAbierta = true;
       this.cdRef.detectChanges();
     });
+  }
+
+  /**
+   * Pide las DOS firmas del recojo ANTES de registrarlo, una después de otra:
+   *   1) quien RECOGE (el usuario que registra el recojo)
+   *   2) el CLIENTE (o proveedor) que entrega los cilindros
+   * Ambas son obligatorias: si se cancela cualquiera devuelve null y el recojo no se registra.
+   */
+  private async pedirFirmasRecojo(
+    base: any,
+    etiquetaCliente: string,
+    nombreUsuario: string
+  ): Promise<{ usuario: string; cliente: string } | null> {
+    const usuario = await this.pedirFirmaCliente({
+      ...base,
+      titulo: 'Firma de quien recoge',
+      intro: 'Quien recoge los cilindros firma en la pantalla antes de registrar el recojo (paso 1 de 2).',
+      etiqueta: 'Recogido por',
+      nombreFirmante: nombreUsuario || 'Usuario'
+    });
+    if (!usuario) return null;
+
+    const cliente = await this.pedirFirmaCliente({
+      ...base,
+      titulo: `Firma del ${etiquetaCliente.toLowerCase()}`,
+      intro: `El ${etiquetaCliente.toLowerCase()} confirma el recojo y el servicio firmando en la pantalla (paso 2 de 2). Al confirmar se registra el recojo.`,
+      etiqueta: etiquetaCliente,
+      nombreFirmante: base.cliente
+    });
+    if (!cliente) return null;
+
+    return { usuario, cliente };
   }
 
   prepararCanvasFirma() {
@@ -2058,9 +2320,13 @@ export class RecojoComponent {
     this.cerrarModalFirma(this.canvasFirma.toDataURL('image/png'));
   }
 
-  private cerrarModalFirma(firma: string | null) {
+  private cerrarModalFirma(firma: string | null, esperarCierre: boolean = true) {
     const resolver = this.resolverFirma;
     this.resolverFirma = null;
+    if (esperarCierre) {
+      // El cierre lo provoca el código: el próximo didDismiss es de ESTE cierre y no debe cancelar nada
+      this.esperandoCierreModal = new Promise<void>(res => { this.terminarEsperaCierre = res; });
+    }
     this.modalFirmaAbierta = false;
     this.dibujando = false;
     this.cdRef.detectChanges();
@@ -2068,7 +2334,18 @@ export class RecojoComponent {
   }
 
   alCerrarseModalFirma() {
-    if (this.resolverFirma) this.cerrarModalFirma(null);
+    // Cierre provocado por el código (confirmar): solo avisa que ya terminó de cerrarse
+    if (this.terminarEsperaCierre) {
+      const fin = this.terminarEsperaCierre;
+      this.terminarEsperaCierre = null;
+      this.esperandoCierreModal = null;
+      this.modalFirmaAbierta = false;
+      fin();
+      return;
+    }
+
+    // Cierre hecho por el usuario (por ejemplo, gesto de atrás): cuenta como firma cancelada
+    if (this.resolverFirma) this.cerrarModalFirma(null, false);
     this.modalFirmaAbierta = false;
   }
 
@@ -2144,6 +2421,22 @@ export class RecojoComponent {
       const inventario = (await this.buscarInventarioPorSeries([serie])).get(serie) || {};
 
       const servicios = Array.isArray(ord.servicios) ? ord.servicios : [];
+
+      // Documento del cliente (para las firmas); si no se encuentra, la orden sale sin él
+      let clienteDocumento = '';
+      try {
+        const nombreCli = String(ord.cliente || r.cliente || '').trim();
+        if (nombreCli) {
+          const { data: cli } = await this.supabase.supabase
+            .from('clientes')
+            .select('tipo_documento, num_documento')
+            .ilike('nombre_razon_social', this.escaparIlike(nombreCli))
+            .limit(1)
+            .maybeSingle();
+          if (cli?.num_documento) clienteDocumento = `${cli.tipo_documento || 'DOC'}: ${cli.num_documento}`;
+        }
+      } catch { /* la orden sale sin documento */ }
+
       const orden = {
         id: ord.id,
         fecha: fechaRecojo,
@@ -2155,7 +2448,9 @@ export class RecojoComponent {
         estadoCilindro: r.estado,
         observaciones: (r.observaciones || '').trim(),
         cilindro: inventario,
-        usuario: '',
+        usuario: ord.usuario_id ? await this.nombreUsuarioPorId(ord.usuario_id) : '',
+        clienteDocumento,
+        firmaUsuario: ord.firma_usuario || null,
         firma: ord.firma_cliente || null
       };
 
@@ -2178,8 +2473,39 @@ export class RecojoComponent {
     this.pdfBlobUrl = URL.createObjectURL(doc.output('blob'));
     this.pdfUrl = this.sanitizer.bypassSecurityTrustResourceUrl(doc.output('datauristring'));
     this.ordenPdfActual = orden;
+    this.armarVistaOrden(orden);
     this.modalPdfAbierto = true;
     this.cdRef.detectChanges();
+  }
+
+  /** Prepara los textos de la orden para mostrarla en pantalla (celular), con las mismas firmas del PDF. */
+  private armarVistaOrden(o: any) {
+    const cil = o.cilindro || {};
+    this.ordenVista = o;
+    this.vistaFecha = `${o.fecha.toLocaleDateString('es-PE')} ${this.fmtHora(o.fecha)}`;
+    this.vistaServicios = (o.servicios || []).map((sv: any) => ({
+      nombre: sv.nombre + (sv.detalle ? ` (${sv.detalle})` : ''),
+      costo: this.fmtMonto(sv.costo)
+    }));
+    this.vistaTotal = this.fmtMonto(o.total);
+
+    const filas: { t: string; v: string }[] = [
+      { t: 'N° de serie', v: String(cil.numero_serie || o.serie || '-') },
+      { t: 'Tipo de gas', v: String(cil.tipo_gas || '-').toUpperCase() },
+      { t: 'Marca', v: String(cil.marca || '-') },
+      { t: 'Año de fabricación', v: String(cil.anio_fabricacion || '-') },
+      { t: 'Capacidad', v: this.capacidadTexto(cil) || '-' }
+    ];
+    if (cil.litros) filas.push({ t: 'Litros', v: `${cil.litros} L` });
+    filas.push(
+      { t: 'Color', v: String(cil.color || '-') },
+      { t: 'Prueba hidrostática (PH)', v: String(cil.ph || '-') },
+      { t: 'Procedencia', v: String(cil.procedencia || '-') },
+      { t: 'Estado al recoger', v: String(o.estadoCilindro || '-') }
+    );
+    if (o.observaciones) filas.push({ t: 'Observaciones', v: o.observaciones });
+    if (o.usuario) filas.push({ t: 'Registrado por', v: o.usuario });
+    this.vistaFilas = filas;
   }
 
   cerrarVisorPdf() {
@@ -2188,6 +2514,7 @@ export class RecojoComponent {
     if (this.pdfBlobUrl) URL.revokeObjectURL(this.pdfBlobUrl);
     this.pdfBlobUrl = null;
     this.ordenPdfActual = null;
+    this.ordenVista = null;
   }
 
   /** Abre el PDF en otra pestaña: el visor del navegador permite verlo e imprimirlo desde ahí. */
@@ -2374,24 +2701,37 @@ export class RecojoComponent {
     if (o.observaciones) fila('Observaciones', o.observaciones);
     if (o.usuario) fila('Registrado por', o.usuario);
 
-    // --- Firma del cliente (validación de confirmación) ---
+    // --- Firmas: quien recoge (usuario) y el cliente, igual que en la salida ---
     asegurarEspacio(52);
     y += 8;
+    if (o.firmaUsuario) {
+      doc.addImage(o.firmaUsuario, 'PNG', M + 42 - 35, y, 70, 28);
+    }
     if (o.firma) {
-      doc.addImage(o.firma, 'PNG', M + 6, y, 70, 28);
+      doc.addImage(o.firma, 'PNG', ANCHO - M - 42 - 35, y, 70, 28);
     }
     y += 30;
     doc.setDrawColor(100, 116, 139);
     doc.setLineWidth(0.3);
     doc.line(M + 6, y, M + 78, y);
+    doc.line(ANCHO - M - 78, y, ANCHO - M - 6, y);
     y += 5;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
-    doc.text('FIRMA DEL CLIENTE', M + 42, y, { align: 'center' });
+    doc.text('RECOGIDO POR', M + 42, y, { align: 'center' });
+    doc.text('ENTREGADO POR (CLIENTE)', ANCHO - M - 42, y, { align: 'center' });
     y += 5;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
-    doc.text('Validación de confirmación', M + 42, y, { align: 'center' });
+    const lineasUsuario: string[] = doc.splitTextToSize(String(o.usuario || ''), 74).slice(0, 2);
+    const lineasCliente: string[] = doc.splitTextToSize(String(o.cliente || ''), 74).slice(0, 2);
+    doc.text(lineasUsuario, M + 42, y, { align: 'center' });
+    doc.text(lineasCliente, ANCHO - M - 42, y, { align: 'center' });
+    y += (Math.max(lineasUsuario.length, lineasCliente.length) - 1) * 3.5;
+    if (o.clienteDocumento) {
+      y += 3.5;
+      doc.text(String(o.clienteDocumento), ANCHO - M - 42, y, { align: 'center' });
+    }
 
     return doc;
   }

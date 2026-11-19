@@ -46,8 +46,7 @@ import {
   exitOutline, locationSharp,
   businessOutline,
   personOutline, calendarOutline, personAddOutline, arrowForwardOutline, storefrontOutline, saveOutline,
-  notificationsOutline, cashOutline
-} from 'ionicons/icons';
+  notificationsOutline, cashOutline, cardOutline } from 'ionicons/icons';
 
 // De quién es el cilindro y cómo se llama el despacho según eso
 type Propietario = 'ELECTRAMETAL' | 'CLIENTE';
@@ -113,7 +112,9 @@ export class SalidaPage implements OnInit {
 
   // Almacén de ORIGEN: ya NO se elige manualmente, se detecta al buscar el cilindro
   almacenId: number | null = null;
-  observacion: string = '';
+  // Persona que recoge los cilindros (reemplaza a la antigua "Observación") y su DNI
+  personaRecojo: string = '';
+  dniRecojo: string = '';
   listaAlmacenes: any[] = [];
   // Mapa id -> nombre de almacén, para resolver el origen sin depender de joins
   mapaAlmacenes: { [id: number]: string } = {};
@@ -223,7 +224,7 @@ export class SalidaPage implements OnInit {
     private route: ActivatedRoute,
     private identificacionFoto: IdentificacionFotoService
   ) {
-    addIcons({ arrowBackOutline, timeOutline, searchOutline, cameraOutline, chevronForwardOutline, exitOutline, businessOutline, personOutline, calendarOutline, saveOutline, personAddOutline, addCircleOutline, trashOutline, arrowForwardOutline, storefrontOutline, locationSharp, checkmarkDoneOutline, closeCircleOutline, flaskOutline, qrCodeOutline, checkmarkOutline, notificationsOutline, cashOutline });
+    addIcons({arrowBackOutline,timeOutline,searchOutline,qrCodeOutline,cameraOutline,personOutline,storefrontOutline,calendarOutline,notificationsOutline,cashOutline,chevronForwardOutline,flaskOutline,arrowForwardOutline,exitOutline,businessOutline,saveOutline,personAddOutline,locationSharp,cardOutline,addCircleOutline,trashOutline,checkmarkDoneOutline,closeCircleOutline,checkmarkOutline});
   }
 
   async ngOnInit() {
@@ -279,7 +280,8 @@ export class SalidaPage implements OnInit {
       }
       this.estado = data.estado || 'LLENO';
       this.almacenDestinoId = data.almacen_destino_id ?? null;
-      this.observacion = data.observacion || '';
+      this.personaRecojo = data.responsable_recojo || '';
+      this.dniRecojo = data.dni_responsable_recojo || '';
       this.almacenId = data.almacen_id ?? null;
       this.fechaBasePrestamo = data.created_at ? new Date(data.created_at) : null;
       this.modoPrestamo = data.unidad_prestamo || (data.dias_prestamo ? 'DIAS' : 'NINGUNO');
@@ -630,19 +632,31 @@ export class SalidaPage implements OnInit {
     }
 
     if (valor.trim().length >= 3) {
+      // Búsqueda automática mientras se escribe: en silencio, sin avisos de "No encontrado"
       this.searchTimeout = setTimeout(() => {
-        this.buscarCilindroPorSerie();
+        this.buscarCilindroPorSerie(true);
       }, 400);
     }
   }
 
   // ---------------- Condición del despacho (según de quién es el cilindro) ----------------
 
-  /** De quién es el cilindro buscado: sin cliente asociado = ELECTRAMETAL; con cliente = del cliente. */
+  /** ¿El registro de `clientes` es la propia ELECTRAMETAL? (por RUC o por nombre). Si lo es, el cilindro NO es de un cliente. */
+  private esClienteElectrametal(c: any): boolean {
+    const cli = Array.isArray(c) ? c[0] : c;
+    if (!cli) return false;
+    const doc = String(cli.num_documento || '').trim();
+    const nombre = String(cli.nombre_razon_social || '').trim().toUpperCase();
+    return doc === this.rucProveedor || nombre.includes('ELECTRAMETAL');
+  }
+
+  /** De quién es el cilindro buscado: sin cliente asociado, o con el registro de ELECTRAMETAL en `clientes` = ELECTRAMETAL;
+   *  con cualquier otro cliente = del cliente. */
   get propietarioCilindroActual(): Propietario | null {
     if (!this.cilindroEncontrado) return null;
     const id = this.cilindroEncontrado.cliente_id;
-    return id === null || id === undefined ? 'ELECTRAMETAL' : 'CLIENTE';
+    if (id === null || id === undefined) return 'ELECTRAMETAL';
+    return this.esClienteElectrametal(this.cilindroEncontrado.clientes) ? 'ELECTRAMETAL' : 'CLIENTE';
   }
 
   /**
@@ -725,12 +739,13 @@ export class SalidaPage implements OnInit {
 
     const { data, error } = await this.supabaseService.supabase
       .from('cilindros')
-      .select('numero_serie, cliente_id')
+      .select('numero_serie, cliente_id, clientes ( nombre_razon_social, num_documento )')
       .in('numero_serie', series);
     if (error) throw error;
 
     (data || []).forEach((c: any) => {
-      mapa.set(normalizarSerie(c.numero_serie), c.cliente_id === null || c.cliente_id === undefined ? 'ELECTRAMETAL' : 'CLIENTE');
+      const esElectrametal = c.cliente_id === null || c.cliente_id === undefined || this.esClienteElectrametal(c.clientes);
+      mapa.set(normalizarSerie(c.numero_serie), esElectrametal ? 'ELECTRAMETAL' : 'CLIENTE');
     });
     return mapa;
   }
@@ -747,7 +762,8 @@ export class SalidaPage implements OnInit {
    *                            (se muestra con el nombre vigente del proveedor)
    */
   private async resolverDueno(d: any): Promise<{ tipo: 'ELECTRAMETAL' | 'CLIENTE' | 'PROVEEDOR'; nombre: string; doc: string }> {
-    if (d.cliente_id === null || d.cliente_id === undefined) {
+    // Sin cliente, o con el registro de ELECTRAMETAL en `clientes`: el cilindro es de ELECTRAMETAL
+    if (d.cliente_id === null || d.cliente_id === undefined || this.esClienteElectrametal(d.clientes)) {
       return { tipo: 'ELECTRAMETAL', nombre: this.razonSocial, doc: `RUC: ${this.rucProveedor}` };
     }
 
@@ -829,25 +845,60 @@ export class SalidaPage implements OnInit {
     }
   }
 
-  async buscarCilindroPorSerie() {
+  private escaparIlike(texto: string): string {
+    return texto.replace(/[\\%_]/g, m => '\\' + m);
+  }
+
+  /**
+   * Busca el cilindro en la tabla `cilindros` sin distinguir mayúsculas de minúsculas.
+   * Prueba cada candidato (serie normalizada y lo escrito tal cual) hasta encontrarlo.
+   */
+  private async buscarCilindroEnInventario(...candidatos: string[]): Promise<{ data: any | null; error: any | null }> {
+    const probados = new Set<string>();
+
+    for (const candidato of candidatos) {
+      const texto = (candidato || '').trim();
+      if (!texto || probados.has(texto.toLowerCase())) continue;
+      probados.add(texto.toLowerCase());
+
+      const { data, error } = await this.supabaseService.supabase
+        .from('cilindros')
+        .select('*, clientes ( nombre_razon_social, tipo_documento, num_documento )')
+        .ilike('numero_serie', this.escaparIlike(texto))
+        .limit(1)
+        .maybeSingle();
+
+      if (error) return { data: null, error };
+      if (data) return { data, error: null };
+    }
+
+    return { data: null, error: null };
+  }
+
+  /**
+   * @param silenciosa true cuando la búsqueda la dispara el propio tecleo (autobúsqueda):
+   * si la serie aún no existe (porque se está escribiendo), no se muestra el aviso "No encontrado".
+   * El botón de buscar, la tecla Enter, el QR y la foto sí lo muestran.
+   */
+  async buscarCilindroPorSerie(silenciosa: boolean = false) {
     if (!this.serieActual) return;
 
-    const serieLimpia = this.serieActual.trim();
-    if (!serieLimpia) return;
+    const serieEscrita = this.serieActual.trim();
+    if (!serieEscrita) return;
 
     // 1. Evitar agregar dos veces el mismo cilindro a la lista actual de salida
-    const yaEstaEnLista = this.listaCilindros.some(c => c.numeroSerie === serieLimpia);
+    //    (se compara sin distinguir mayúsculas ni espacios)
+    const yaEstaEnLista = this.listaCilindros.some(
+      c => normalizarSerie(c.numeroSerie) === normalizarSerie(serieEscrita)
+    );
     if (yaEstaEnLista) {
       await this.mostrarAlerta('Atención', 'Este número de serie ya está agregado en la lista.');
       return;
     }
 
-    // 2. El cilindro debe existir en el inventario
-    const { data, error } = await this.supabaseService.supabase
-      .from('cilindros')
-      .select('*, clientes ( nombre_razon_social, tipo_documento, num_documento )')
-      .eq('numero_serie', serieLimpia)
-      .maybeSingle();
+    // 2. El cilindro debe existir en el inventario. La búsqueda NO distingue mayúsculas de
+    //    minúsculas: se encuentra tal como se haya escrito o como se haya registrado.
+    const { data, error } = await this.buscarCilindroEnInventario(normalizarSerie(serieEscrita), serieEscrita);
 
     if (error) {
       console.error('Error al buscar el cilindro:', error);
@@ -862,9 +913,14 @@ export class SalidaPage implements OnInit {
       this.origenActualEntidadNombre = '';
       this.origenActualEntidadId = null;
       this.origenActualFecha = null;
-      await this.mostrarAlerta('No encontrado', 'El cilindro ingresado no existe.');
+      if (!silenciosa) {
+        await this.mostrarAlerta('No encontrado', 'El cilindro ingresado no existe.');
+      }
       return;
     }
+
+    // Serie tal como quedó registrada en el inventario (se usa de aquí en adelante)
+    const serieLimpia = String(data.numero_serie || serieEscrita).trim();
 
     // 3. Estado ACTUAL = último movimiento en los historiales. Un cilindro sale,
     //    se recoge, vuelve a ingresar y vuelve a salir muchas veces: solo se
@@ -1099,8 +1155,7 @@ export class SalidaPage implements OnInit {
    * Texto legible de A DÓNDE va la salida, para guardarlo en el cilindro y
    * mostrarlo luego en Recojo ("Lo tiene: ..."):
    *  - cliente/empresa (y almacén si además se transfiere), o
-   *  - "Almacén: X" si es una transferencia sin cliente, o
-   *  - lo que se escribió en Observación (el lugar al que irá).
+   *  - "Almacén: X" si es una transferencia sin cliente.
    */
   private textoDestino(): string {
     const ent = this.entidadActual();
@@ -1112,7 +1167,14 @@ export class SalidaPage implements OnInit {
     if (cliente && almacen) return `${cliente} (Almacén: ${almacen})`;
     if (cliente) return cliente;
     if (almacen) return `Almacén: ${almacen}`;
-    return (this.observacion || '').trim();
+    return '';
+  }
+
+  /** DNI de quien recoge: solo números y máximo 8 dígitos (también corrige lo que se pegue). */
+  onDniRecojoInput(event: any) {
+    const limpio = String(event?.detail?.value ?? '').replace(/\D/g, '').slice(0, 8);
+    this.dniRecojo = limpio;
+    if (event?.target) event.target.value = limpio;
   }
 
   // --- Guardar salida ---
@@ -1127,11 +1189,25 @@ export class SalidaPage implements OnInit {
     }
 
     // Es obligatorio asignar un cliente o proveedor: sin él no se puede registrar el despacho.
-    const observacionLimpia = (this.observacion || '').trim();
+    const personaRecojoLimpia = (this.personaRecojo || '').trim().toUpperCase();
+    const dniRecojoLimpio = (this.dniRecojo || '').trim();
     if (!this.destinoSeleccionadoId) {
       await this.mostrarAlerta(
         'Falta asignar cliente / proveedor',
         `No se puede registrar el despacho sin asignar un ${this.tipoDestino === 'CLIENTE' ? 'cliente' : 'proveedor'}. Elige en "Destino" a quién se le entrega el cilindro.`
+      );
+      return;
+    }
+
+    // Persona que recoge y su DNI: van juntos (o se dejan ambos vacíos)
+    if (dniRecojoLimpio && !/^\d{8}$/.test(dniRecojoLimpio)) {
+      await this.mostrarAlerta('DNI no válido', 'El DNI de quien recoge debe tener 8 dígitos.');
+      return;
+    }
+    if ((personaRecojoLimpia && !dniRecojoLimpio) || (!personaRecojoLimpia && dniRecojoLimpio)) {
+      await this.mostrarAlerta(
+        'Faltan datos de quien recoge',
+        'Completa el nombre de la persona responsable del recojo y su DNI, o deja ambos vacíos.'
       );
       return;
     }
@@ -1389,7 +1465,8 @@ export class SalidaPage implements OnInit {
         estado: this.estado,
         almacen_id: almacenOrigenPrincipal,
         almacen_destino_id: this.almacenDestinoId,
-        observacion: observacionLimpia || null,
+        responsable_recojo: personaRecojoLimpia || null,
+        dni_responsable_recojo: dniRecojoLimpio || null,
         // Préstamo: dias_prestamo y fecha_vencimiento se mantienen para los avisos que ya existen
         unidad_prestamo: venc ? this.modoPrestamo : null,
         cantidad_prestamo: venc ? this.cantidadPrestamo : null,
@@ -1468,10 +1545,25 @@ export class SalidaPage implements OnInit {
   private dibujando: boolean = false;
   private resolverFirma: ((firma: string | null) => void) | null = null;
 
-  pedirFirmaCliente(resumen: any): Promise<string | null> {
+  // Mientras el modal de firma se está cerrando (animación), la siguiente firma debe esperar
+  // a que termine; si no, el evento didDismiss del modal anterior cancelaba la firma 2.
+  private esperandoCierreModal: Promise<void> | null = null;
+  private terminarEsperaCierre: (() => void) | null = null;
+
+  async pedirFirmaCliente(resumen: any): Promise<string | null> {
+    if (this.esperandoCierreModal) {
+      // Tope de seguridad por si el evento de cierre nunca llega
+      await Promise.race([
+        this.esperandoCierreModal,
+        new Promise<void>(res => setTimeout(res, 1000))
+      ]);
+      this.esperandoCierreModal = null;
+      this.terminarEsperaCierre = null;
+    }
+
     this.ordenPorFirmar = resumen;
     this.hayFirma = false;
-    return new Promise(resolve => {
+    return new Promise<string | null>(resolve => {
       this.resolverFirma = resolve;
       this.modalFirmaAbierta = true;
       this.cdRef.detectChanges();
@@ -1544,9 +1636,13 @@ export class SalidaPage implements OnInit {
     this.cerrarModalFirma(null);
   }
 
-  private cerrarModalFirma(firma: string | null) {
+  private cerrarModalFirma(firma: string | null, esperarCierre: boolean = true) {
     const resolver = this.resolverFirma;
     this.resolverFirma = null;
+    if (esperarCierre) {
+      // El cierre lo provoca el código: el próximo didDismiss es de ESTE cierre y no debe cancelar nada
+      this.esperandoCierreModal = new Promise<void>(res => { this.terminarEsperaCierre = res; });
+    }
     this.modalFirmaAbierta = false;
     this.dibujando = false;
     this.cdRef.detectChanges();
@@ -1554,7 +1650,18 @@ export class SalidaPage implements OnInit {
   }
 
   alCerrarseModalFirma() {
-    if (this.resolverFirma) this.cerrarModalFirma(null);
+    // Cierre provocado por el código (confirmar / cancelar): solo avisa que ya terminó de cerrarse
+    if (this.terminarEsperaCierre) {
+      const fin = this.terminarEsperaCierre;
+      this.terminarEsperaCierre = null;
+      this.esperandoCierreModal = null;
+      this.modalFirmaAbierta = false;
+      fin();
+      return;
+    }
+
+    // Cierre hecho por el usuario (por ejemplo, gesto de atrás): cuenta como firma cancelada
+    if (this.resolverFirma) this.cerrarModalFirma(null, false);
     this.modalFirmaAbierta = false;
   }
 
@@ -1745,7 +1852,8 @@ export class SalidaPage implements OnInit {
     this.motivoDevolucion = '';
     this.motivoDetalle = '';
     this.decisionGarantia = null;
-    this.observacion = '';
+    this.personaRecojo = '';
+    this.dniRecojo = '';
     this.cilindroEncontrado = null;
     this.serieActual = '';
     this.metodoIdentificacion = 'manual';

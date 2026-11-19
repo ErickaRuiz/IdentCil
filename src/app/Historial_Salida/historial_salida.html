@@ -128,6 +128,13 @@
         <ion-icon name="location-outline"></ion-icon>
         <span>{{ obtenerDireccionEntidad(item) }}</span>
       </div>
+      <div class="sal-direccion" *ngIf="item.responsable_recojo || item.dni_responsable_recojo">
+        <ion-icon name="person-outline"></ion-icon>
+        <span>
+          <strong>Entregado a:</strong> {{ item.responsable_recojo || '—' }}
+          <ng-container *ngIf="item.dni_responsable_recojo"> · DNI: {{ item.dni_responsable_recojo }}</ng-container>
+        </span>
+      </div>
 
       <!-- Préstamo -->
       <div class="sal-aviso prestamo" *ngIf="vencimientoDe(item)" [class.vencido]="prestamoVencido(item)">
@@ -234,6 +241,14 @@
               <span class="lbl"><ion-icon name="location-outline"></ion-icon> Dirección del cliente / empresa</span>
               <strong>{{ obtenerDireccionEntidad(itemSeleccionado) }}</strong>
             </div>
+            <div class="det-dato" *ngIf="itemSeleccionado.responsable_recojo">
+              <span class="lbl"><ion-icon name="person-outline"></ion-icon> Persona responsable de recojo</span>
+              <strong>{{ itemSeleccionado.responsable_recojo }}</strong>
+            </div>
+            <div class="det-dato" *ngIf="itemSeleccionado.dni_responsable_recojo">
+              <span class="lbl"><ion-icon name="card-outline"></ion-icon> DNI</span>
+              <strong>{{ itemSeleccionado.dni_responsable_recojo }}</strong>
+            </div>
           </div>
 
           <!-- Préstamo -->
@@ -285,6 +300,7 @@
 
             <div class="det-firma-bloque">
               <div class="det-firma-rotulo">Entregado por</div>
+              <div class="det-firma-nombre">{{ nombreEntregaDetalle || 'Cargando...' }}</div>
               <ng-container *ngIf="estaFirmado(itemSeleccionado, 'ENTREGA'); else sinFirmaEnt">
                 <img class="det-firma-img" [src]="firmaDe(itemSeleccionado, 'ENTREGA')" alt="Firma de quien entrega" />
                 <div class="det-firma-fecha" *ngIf="firmaFechaDe(itemSeleccionado, 'ENTREGA')">
@@ -302,6 +318,7 @@
 
             <div class="det-firma-bloque">
               <div class="det-firma-rotulo">Recibido conforme (cliente)</div>
+              <div class="det-firma-nombre">{{ obtenerNombreEntidad(itemSeleccionado) }}</div>
               <ng-container *ngIf="estaFirmado(itemSeleccionado, 'CLIENTE'); else sinFirmaCli">
                 <img class="det-firma-img" [src]="firmaDe(itemSeleccionado, 'CLIENTE')" alt="Firma del cliente" />
                 <div class="det-firma-fecha" *ngIf="firmaFechaDe(itemSeleccionado, 'CLIENTE')">
@@ -327,9 +344,10 @@
           </div>
 
           <!-- Acciones -->
-          <ion-button expand="block" class="btn-pdf" (click)="descargarComprobante(itemSeleccionado)">
-            <ion-icon name="download-outline" slot="start"></ion-icon>
-            Descargar PDF
+          <!-- Primero abre la vista previa del comprobante; desde ahí se descarga -->
+          <ion-button expand="block" class="btn-pdf" (click)="verComprobante(itemSeleccionado)">
+            <ion-icon name="eye-outline" slot="start"></ion-icon>
+            Ver y descargar PDF
           </ion-button>
           <button type="button" class="det-btn editar" (click)="abrirEditar(itemSeleccionado, $event); cerrarDetalle()">
             <ion-icon name="create-outline"></ion-icon> Editar este registro

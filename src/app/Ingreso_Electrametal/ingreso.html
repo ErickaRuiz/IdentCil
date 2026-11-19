@@ -268,7 +268,7 @@
         </div>
       </div>
 
-      <div class="info-chips">
+      <div class="info-chips" *ngIf="cilindroEncontrado.registrado">
         <span class="gas-badge" [ngClass]="obtenerClaseBadgeGas(cilindroEncontrado.tipo_gas)">{{ cilindroEncontrado.tipo_gas }}</span>
         <span class="chip"><strong>Marca</strong> {{ cilindroEncontrado.marca || 'N/A' }}</span>
         <span class="chip"><strong>Capacidad</strong> {{ cilindroEncontrado.capacidad_texto || 'N/A' }}</span>
@@ -276,8 +276,8 @@
       </div>
       <p class="aviso-no-registrado" *ngIf="!cilindroEncontrado.registrado">Esta serie no está registrada en el inventario.</p>
 
-      <!-- Botón para pasar de la vista previa a la lista -->
-      <ion-button expand="block" class="btn-add-list" (click)="agregarCilindroALista()">
+      <!-- Botón para pasar de la vista previa a la lista (solo cilindros registrados) -->
+      <ion-button *ngIf="cilindroEncontrado.registrado" expand="block" class="btn-add-list" (click)="agregarCilindroALista()">
         <ion-icon name="add-circle-outline" slot="start"></ion-icon>
         Agregar a la lista
       </ion-button>

@@ -424,10 +424,18 @@ export class IngresoPage implements OnInit {
       }
 
       if (yaIngresado) {
-        await this.mostrarAlerta(
-          'Cilindro ya ingresado',
-          'El cilindro ya fue ingresado, utilice la Opción RECOJO.'
-        );
+        // Si sigue DENTRO de planta, lo que corresponde es la SALIDA;
+        // el RECOJO solo aplica cuando el cilindro ya salió.
+        let mensaje: string;
+        if (estaDentro(estado)) {
+          const almacen = await this.obtenerAlmacenDelUltimoIngreso(serieLimpia);
+          mensaje = almacen
+            ? `El cilindro ${serieLimpia} ya fue ingresado y está en el almacén ${almacen}, realice la SALIDA.`
+            : `El cilindro ${serieLimpia} ya fue ingresado y sigue en planta, realice la SALIDA.`;
+        } else {
+          mensaje = `El cilindro ${serieLimpia} ya fue ingresado y salió de planta, utilice la Opción RECOJO.`;
+        }
+        await this.mostrarAlerta('Cilindro ya ingresado', mensaje);
         this.serieActual = '';
         return;
       }
@@ -448,7 +456,7 @@ export class IngresoPage implements OnInit {
 
     if (!cilindro && !haSalido(estado)) {
       this.mostrarToast(
-        'Esta serie no está registrada en el inventario: se ingresará, pero no podrá salir hasta registrarla.',
+        'Esta serie no está registrada en el inventario. Regístrela primero en Registro de Cilindros.',
         'warning'
       );
     }
@@ -519,6 +527,51 @@ export class IngresoPage implements OnInit {
     }
   }
 
+  /**
+   * Nombre del almacén (tabla `almacenes`) donde se hizo el ÚLTIMO ingreso de esta serie.
+   * Recorre el Historial de Ingresos del más reciente al más antiguo y se detiene en el
+   * primero que contiene la serie. Si no se puede determinar, devuelve ''.
+   */
+  private async obtenerAlmacenDelUltimoIngreso(serie: string): Promise<string> {
+    const objetivo = normalizarSerie(serie);
+    if (!objetivo) return '';
+
+    try {
+      const PAGINA = 1000;
+      for (let desde = 0; ; desde += PAGINA) {
+        const { data, error } = await this.supabaseService.supabase
+          .from('ingreso_cilindros')
+          .select('almacen_id, cilindros_ingresados')
+          .order('id', { ascending: false })
+          .range(desde, desde + PAGINA - 1);
+
+        if (error) throw error;
+        const filas: any[] = data || [];
+
+        for (const fila of filas) {
+          let lista: any = fila.cilindros_ingresados;
+          if (typeof lista === 'string') {
+            try { lista = JSON.parse(lista); } catch { lista = []; }
+          }
+          if (!Array.isArray(lista)) continue;
+
+          const encontrado = lista.some((c: any) =>
+            normalizarSerie(c?.numero_serie ?? c?.numeroSerie ?? c?.serie ?? (typeof c === 'string' ? c : '')) === objetivo
+          );
+          if (encontrado) {
+            const alm = this.listaAlmacenes.find((a: any) => String(a.id) === String(fila.almacen_id));
+            return alm?.nombre || '';
+          }
+        }
+
+        if (filas.length < PAGINA) return '';
+      }
+    } catch (err) {
+      console.error('No se pudo obtener el almacén del último ingreso:', err);
+      return '';
+    }
+  }
+
   private escaparIlike(texto: string): string {
     return texto.replace(/[\\%_]/g, m => '\\' + m);
   }
@@ -579,6 +632,12 @@ export class IngresoPage implements OnInit {
 
   agregarCilindroALista() {
     if (!this.cilindroEncontrado) return;
+
+    // Un cilindro que no está en la tabla `cilindros` no se puede agregar a la lista
+    if (!this.cilindroEncontrado.registrado) {
+      this.mostrarToast('Esta serie no está registrada en el inventario.', 'warning');
+      return;
+    }
 
     const serie = this.cilindroEncontrado.numero_serie;
 
@@ -700,12 +759,36 @@ export class IngresoPage implements OnInit {
       if (yaDentro.length > 0) {
         this.cargando = false;
         this.cdRef.detectChanges();
-        await this.mostrarAlerta(
-          'Cilindro ya ingresado',
-          yaDentro.length === 1
-            ? 'El cilindro ya fue ingresado, utilice la Opción RECOJO.'
-            : `Estos cilindros ya fueron ingresados: ${yaDentro.join(', ')}. Utilice la Opción RECOJO.`
-        );
+
+        // Los que siguen en planta necesitan SALIDA; los que ya salieron, RECOJO
+        const enPlanta = yaDentro.filter(s => estaDentro(estados.get(s)));
+        const fuera = yaDentro.filter(s => !estaDentro(estados.get(s)));
+
+        // Almacén de cada cilindro que sigue en planta (según el último ingreso)
+        const etiquetasPlanta: string[] = [];
+        for (const sp of enPlanta) {
+          const alm = await this.obtenerAlmacenDelUltimoIngreso(sp);
+          etiquetasPlanta.push(alm ? `${sp} (almacén ${alm})` : sp);
+        }
+
+        let mensaje: string;
+        if (yaDentro.length === 1) {
+          if (enPlanta.length === 1) {
+            const alm = await this.obtenerAlmacenDelUltimoIngreso(enPlanta[0]);
+            mensaje = alm
+              ? `El cilindro ${enPlanta[0]} ya fue ingresado y está en el almacén ${alm}, realice la SALIDA.`
+              : `El cilindro ${enPlanta[0]} ya fue ingresado y sigue en planta, realice la SALIDA.`;
+          } else {
+            mensaje = `El cilindro ${fuera[0]} ya fue ingresado y salió de planta, utilice la Opción RECOJO.`;
+          }
+        } else {
+          const partes: string[] = [];
+          if (enPlanta.length) partes.push(`Siguen en planta (realice la SALIDA): ${etiquetasPlanta.join(', ')}.`);
+          if (fuera.length) partes.push(`Ya salieron (utilice la Opción RECOJO): ${fuera.join(', ')}.`);
+          mensaje = `Estos cilindros ya fueron ingresados. ${partes.join(' ')}`;
+        }
+
+        await this.mostrarAlerta('Cilindro ya ingresado', mensaje);
         return;
       }
 

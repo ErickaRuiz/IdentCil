@@ -135,6 +135,11 @@
               <span><strong>Resta por pagar:</strong> {{ formatoMontoPrestamo(p.moneda, p.restante !== null ? p.restante
                 : (p.total - p.aCuenta)) }}</span>
             </div>
+            <ion-button *ngIf="saldoPendiente(p) > 0" expand="block" size="small" style="--background: #0d9488; --color: #ffffff; margin-top: 8px;"
+              [disabled]="cancelandoSaldo" (click)="cancelarSaldo(p)">
+              <ion-icon name="cash-outline" slot="start"></ion-icon>
+              Cancelar saldo ({{ formatoMontoPrestamo(p.moneda, saldoPendiente(p)) }})
+            </ion-button>
           </ng-container>
         </ng-container>
       </div>
@@ -501,7 +506,7 @@
                 </tr>
               </thead>
               <tbody>
-                <tr *ngFor="let r of recojosDelDia">
+                <tr *ngFor="let r of recojosDelDia; trackBy: porId">
                   <td>{{ r._fecha }}</td>
                   <td>{{ r._hora }}</td>
                   <td class="col-serie">{{ r.codigo_qr }}</td>
@@ -561,9 +566,56 @@
         <iframe id="iframePdfOrden" class="pdf-visor" *ngIf="pdfUrl && pdfInlineSoportado" [src]="pdfUrl"
           title="Orden de servicio"></iframe>
 
-        <div class="pdf-sin-visor" *ngIf="!pdfInlineSoportado">
-          <p>Este dispositivo no puede mostrar el PDF dentro de la pantalla.</p>
-          <p>Toca "Abrir" para verlo en otra pestaña, o "Descargar" para guardarlo e imprimirlo.</p>
+        <!-- Celular (Android): la orden se ve aquí mismo; "Descargar" guarda el PDF y "Abrir" lo abre en el visor del teléfono -->
+        <div class="orden-vista" *ngIf="!pdfInlineSoportado && ordenVista">
+          <div class="ov-hoja">
+            <div class="ov-cabecera">
+              <strong>{{ razonSocial }}</strong>
+              <span>{{ vistaFecha }}</span>
+            </div>
+            <div class="ov-ruc">RUC: {{ rucProveedor }}</div>
+            <div class="ov-titulo">ORDEN DE SERVICIO</div>
+
+            <div class="ov-tabla-scroll">
+              <table class="ov-tabla">
+                <thead>
+                  <tr><th>Sucursal</th><th>Cliente</th><th>Nro. Serie</th><th>Motivo del servicio</th><th>Costo</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>{{ ordenVista.sucursal || '-' }}</td>
+                    <td>{{ (ordenVista.cliente || '-') | uppercase }}</td>
+                    <td>{{ ordenVista.serie || '-' }}</td>
+                    <td><div *ngFor="let sv of vistaServicios">{{ sv.nombre }}</div></td>
+                    <td class="ov-der"><div *ngFor="let sv of vistaServicios">{{ sv.costo }}</div></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="ov-total">COSTO TOTAL: {{ vistaTotal }}</div>
+
+            <div class="ov-seccion">DESCRIPCIÓN DEL CILINDRO</div>
+            <div class="ov-fila" *ngFor="let f of vistaFilas">
+              <span class="ov-et">{{ f.t }}:</span>
+              <span class="ov-val">{{ f.v }}</span>
+            </div>
+
+            <div class="ov-firmas">
+              <div class="ov-firma">
+                <div class="ov-firma-img"><img *ngIf="ordenVista.firmaUsuario" [src]="ordenVista.firmaUsuario" alt="Firma de quien recoge"></div>
+                <div class="ov-firma-linea"></div>
+                <strong>RECOGIDO POR</strong>
+                <small>{{ ordenVista.usuario }}</small>
+              </div>
+              <div class="ov-firma">
+                <div class="ov-firma-img"><img *ngIf="ordenVista.firma" [src]="ordenVista.firma" alt="Firma del cliente"></div>
+                <div class="ov-firma-linea"></div>
+                <strong>ENTREGADO POR (CLIENTE)</strong>
+                <small>{{ ordenVista.cliente }}</small>
+                <small *ngIf="ordenVista.clienteDocumento">{{ ordenVista.clienteDocumento }}</small>
+              </div>
+            </div>
+          </div>
         </div>
       </ion-content>
 
@@ -594,16 +646,16 @@
     <ng-template>
       <ion-header class="ion-no-border">
         <ion-toolbar style="--background: #0d9488; --color: #ffffff; padding: 0 4px;">
-          <ion-title style="font-weight: 800; font-size: 1.05rem;">Firma del cliente</ion-title>
+          <ion-title style="font-weight: 800; font-size: 1.05rem;">{{ ordenPorFirmar?.titulo || 'Firma del cliente' }}</ion-title>
         </ion-toolbar>
       </ion-header>
 
       <ion-content style="--background: #f8fafc;">
         <div class="firma-contenido" *ngIf="ordenPorFirmar">
-          <p class="firma-intro">El cliente confirma el recojo y el servicio firmando en la pantalla.</p>
+          <p class="firma-intro">{{ ordenPorFirmar.intro || 'El cliente confirma el recojo y el servicio firmando en la pantalla.' }}</p>
 
           <div class="firma-resumen">
-            <div><strong>Cliente:</strong> {{ ordenPorFirmar.cliente }}</div>
+            <div><strong>{{ ordenPorFirmar.etiqueta || 'Cliente' }}:</strong> {{ ordenPorFirmar.nombreFirmante || ordenPorFirmar.cliente }}</div>
             <div><strong>Nro. Serie:</strong> {{ ordenPorFirmar.serie }}</div>
             <div class="firma-servicio" *ngFor="let sv of ordenPorFirmar.servicios">
               <span>{{ sv.nombre }}<span *ngIf="sv.detalle"> ({{ sv.detalle }})</span></span>
@@ -625,6 +677,29 @@
           </div>
         </div>
       </ion-content>
+    </ng-template>
+  </ion-modal>
+
+  <!-- Ventana al centro: cómo pagó el cliente el saldo -->
+  <ion-modal class="modal-pago" [isOpen]="modalPagoAbierto" (didDismiss)="cerrarModalPago()">
+    <ng-template>
+      <div class="pago-caja">
+        <div class="pago-titulo">Cancelar saldo</div>
+        <div class="pago-monto" *ngIf="pagoPendiente">{{ formatoMontoPrestamo(pagoPendiente.moneda, pagoSaldo) }}</div>
+        <div class="pago-pregunta">¿Cómo pagó el cliente?</div>
+
+        <button type="button" class="pago-opcion pago-efectivo" (click)="elegirMedioPago('Efectivo')">
+          <ion-icon name="cash-outline"></ion-icon><span>Efectivo</span>
+        </button>
+        <button type="button" class="pago-opcion pago-transferencia" (click)="elegirMedioPago('Transferencia')">
+          <ion-icon name="swap-horizontal-outline"></ion-icon><span>Transferencia</span>
+        </button>
+        <button type="button" class="pago-opcion pago-yape" (click)="elegirMedioPago('Yape / Plin')">
+          <ion-icon name="phone-portrait-outline"></ion-icon><span>Yape / Plin</span>
+        </button>
+
+        <button type="button" class="pago-volver" (click)="cerrarModalPago()">Volver</button>
+      </div>
     </ng-template>
   </ion-modal>
 

@@ -320,11 +320,20 @@
         </ion-select>
       </ion-item>
 
-      <!-- Observación -->
+      <!-- Persona responsable del recojo -->
       <div class="full-field">
         <ion-item fill="outline" class="custom-select">
-          <ion-label position="stacked">Observación</ion-label>
-          <ion-input [(ngModel)]="observacion" placeholder="Ej. Quién lo llevo"></ion-input>
+          <ion-label position="stacked">Persona responsable de recojo</ion-label>
+          <ion-input [(ngModel)]="personaRecojo" type="text" placeholder="Ej. Juan Pérez Gómez"></ion-input>
+        </ion-item>
+      </div>
+
+      <!-- DNI de la persona que recoge -->
+      <div class="full-field">
+        <ion-item fill="outline" class="custom-select">
+          <ion-label position="stacked">DNI</ion-label>
+          <ion-input [ngModel]="dniRecojo" (ionInput)="onDniRecojoInput($event)" type="tel" inputmode="numeric"
+            maxlength="8" placeholder="Ej. 12345678"></ion-input>
         </ion-item>
       </div>
     </ion-card-content>
@@ -413,6 +422,14 @@
         <div class="dest-tag">
           <ion-icon name="location-sharp"></ion-icon>
           <span><strong>Dirección:</strong> {{ obtenerDireccionEntidadSeleccionada() || (destinoSeleccionadoId ? 'Sin dirección registrada' : 'Seleccione un destino arriba') }}</span>
+        </div>
+        <div class="dest-tag">
+          <ion-icon name="person-outline"></ion-icon>
+          <span><strong>Responsable de recojo:</strong> {{ personaRecojo || 'Ingrese la persona responsable arriba' }}</span>
+        </div>
+        <div class="dest-tag">
+          <ion-icon name="card-outline"></ion-icon>
+          <span><strong>DNI de quien recoge:</strong> {{ dniRecojo || 'Ingrese el DNI arriba' }}</span>
         </div>
         <div class="dest-tag">
           <ion-icon name="time-outline"></ion-icon>
