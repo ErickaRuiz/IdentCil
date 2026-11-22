@@ -589,9 +589,15 @@ ion-item.custom-select {
   gap: 10px;
 
   ion-button {
-    flex: 1;
+    flex: 1 1 0;
+    min-width: 0;
     margin: 0;
     --border-radius: 10px;
+    --padding-start: 6px;
+    --padding-end: 6px;
+    font-size: clamp(0.68rem, 3vw, 0.88rem);
+    letter-spacing: 0;
+    white-space: nowrap;
     font-weight: 700;
   }
 }
@@ -637,12 +643,14 @@ ion-item.custom-select {
 
 .ov-tabla {
   width: 100%;
-  min-width: 480px;
+  min-width: 0;
+  font-size: 0.7rem;
+  word-break: break-word;
   border-collapse: collapse;
 
   th, td {
     border: 1px solid #64748b;
-    padding: 6px 7px;
+    padding: 4px 5px;
     text-align: left;
     vertical-align: top;
   }
@@ -669,6 +677,10 @@ ion-item.custom-select {
   padding: 5px 8px;
   margin-bottom: 6px;
   font-weight: 800;
+}
+
+.ov-seccion-sep {
+  margin-top: 12px;
 }
 
 .ov-fila {
@@ -970,70 +982,133 @@ ion-modal.modal-pago {
   --width: 88%;
   --max-width: 360px;
   --height: auto;
-  --border-radius: 20px;
-  --box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+  --border-radius: 22px;
+  --box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35);
 }
 
 .pago-caja {
-  padding: 22px 18px 16px;
-  text-align: center;
   background: #ffffff;
+  overflow: hidden;
+  animation: pagoPop 0.4s cubic-bezier(0.2, 1.4, 0.4, 1);
 }
 
-.pago-titulo {
-  font-size: 1.15rem;
-  font-weight: 800;
-  color: #0f172a;
+.pago-cabecera {
+  padding: 18px 16px 16px;
+  text-align: center;
+  color: #ffffff;
+  background: linear-gradient(135deg, #0d9488 0%, #14b8a6 55%, #2dd4bf 100%);
 }
 
-.pago-monto {
-  margin-top: 6px;
-  font-size: 1.7rem;
-  font-weight: 800;
-  color: #0d9488;
-}
-
-.pago-pregunta {
-  margin: 4px 0 16px;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: #64748b;
-}
-
-.pago-opcion {
+.pago-icono {
+  width: 54px;
+  height: 54px;
+  margin: 0 auto 6px;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  background: rgba(255, 255, 255, 0.25);
+  animation: pagoRebote 0.7s ease 0.15s both;
+
+  ion-icon { font-size: 2rem; }
+}
+
+.pago-titulo {
+  font-size: 1rem;
+  font-weight: 700;
+  opacity: 0.95;
+}
+
+.pago-monto {
+  margin-top: 2px;
+  font-size: 2.1rem;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pago-cuerpo {
+  padding: 14px 16px 12px;
+  text-align: center;
+}
+
+.pago-pregunta {
+  margin-bottom: 12px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+.pago-opcion {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   width: 100%;
   margin-bottom: 10px;
-  padding: 14px 12px;
+  padding: 11px 12px;
   border: none;
   border-radius: 14px;
   font-size: 1.05rem;
-  font-weight: 700;
+  font-weight: 800;
   color: #ffffff;
   cursor: pointer;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.22);
+  transition: transform 0.12s ease, filter 0.12s ease;
 
-  ion-icon {
-    font-size: 1.6rem;
+  &::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -60%;
+    width: 40%;
+    height: 100%;
+    background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+    transform: skewX(-20deg);
+    animation: pagoBrillo 3.2s ease-in-out infinite;
   }
 
   &:active {
-    transform: scale(0.98);
-    filter: brightness(0.92);
+    transform: scale(0.96);
+    filter: brightness(0.9);
   }
 }
 
-.pago-efectivo { background: #16a34a; }
-.pago-transferencia { background: #2563eb; }
-.pago-yape { background: #7c3aed; }
+.pago-circulo {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.25);
+
+  ion-icon { font-size: 1.35rem; }
+}
+
+.pago-efectivo { background: linear-gradient(135deg, #15803d, #22c55e); }
+.pago-transferencia { background: linear-gradient(135deg, #1d4ed8, #3b82f6); }
+.pago-yape { background: linear-gradient(135deg, #6d28d9, #a855f7); }
+.pago-plin { background: linear-gradient(135deg, #0e7490, #22d3ee); }
+
+.pago-doble {
+  display: flex;
+  gap: 10px;
+
+  .pago-opcion {
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 6px;
+    font-size: 0.98rem;
+  }
+}
 
 .pago-volver {
   width: 100%;
-  margin-top: 2px;
-  padding: 10px;
+  padding: 8px;
   border: none;
   background: transparent;
   font-size: 0.95rem;
@@ -1041,3 +1116,1056 @@ ion-modal.modal-pago {
   color: #64748b;
   cursor: pointer;
 }
+
+@keyframes pagoPop {
+  0% { transform: scale(0.8); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes pagoRebote {
+  0% { transform: scale(0); }
+  60% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+
+@keyframes pagoBrillo {
+  0%, 60% { left: -60%; }
+  100% { left: 130%; }
+}
+
+/* Comprobante del pago del saldo */
+ion-modal.modal-comprobante {
+  --width: 90%;
+  --max-width: 380px;
+  --height: auto;
+  --max-height: 92%;
+  --border-radius: 22px;
+  --box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35);
+}
+
+.comp-caja {
+  position: relative;
+  overflow: hidden;
+  padding: 22px 16px 14px;
+  text-align: center;
+  background: #ffffff;
+  animation: pagoPop 0.4s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.comp-confeti {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+
+  span {
+    position: absolute;
+    top: -12px;
+    width: 8px;
+    height: 14px;
+    border-radius: 2px;
+    opacity: 0;
+    animation-name: compCaer;
+    animation-timing-function: ease-in;
+    animation-fill-mode: forwards;
+  }
+}
+
+.comp-check {
+  width: 74px;
+  height: 74px;
+  margin: 0 auto 6px;
+
+  svg { width: 100%; height: 100%; }
+}
+
+.comp-check-circulo {
+  stroke: #16a34a;
+  stroke-width: 3;
+  stroke-dasharray: 145;
+  stroke-dashoffset: 145;
+  animation: compTrazo 0.6s ease forwards;
+}
+
+.comp-check-marca {
+  stroke: #16a34a;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 40;
+  stroke-dashoffset: 40;
+  animation: compTrazo 0.4s ease 0.55s forwards;
+}
+
+.comp-titulo {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #15803d;
+}
+
+.comp-sub {
+  margin: 2px 0 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.comp-hoja {
+  padding: 10px 12px;
+  border: 1px dashed #94a3b8;
+  border-radius: 12px;
+  background: #f8fafc;
+  text-align: left;
+}
+
+.comp-linea {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+  font-size: 0.85rem;
+  color: #334155;
+
+  strong {
+    text-align: right;
+    color: #0f172a;
+    word-break: break-word;
+  }
+}
+
+.comp-separador {
+  margin: 6px 0;
+  border-top: 1px dashed #cbd5e1;
+}
+
+.comp-pagado {
+  margin: 2px -6px;
+  padding: 6px;
+  border-radius: 8px;
+  background: #dcfce7;
+
+  span, strong {
+    font-weight: 800;
+    color: #166534;
+  }
+}
+
+.comp-acciones {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+
+  ion-button {
+    flex: 1;
+    margin: 0;
+    --border-radius: 10px;
+    font-weight: 700;
+  }
+}
+
+.comp-listo {
+  margin: 10px 0 0;
+  --background: #0d9488;
+  --border-radius: 10px;
+  font-weight: 800;
+}
+
+@keyframes compTrazo {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes compCaer {
+  0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(420px) rotate(540deg); opacity: 0; }
+}
+
+/* ===== Respeto de las barras de Android (estado arriba, navegación abajo) en las ventanas a pantalla completa ===== */
+.barra-modal {
+  padding-left: 4px;
+  padding-right: 4px;
+  padding-top: max(var(--ion-safe-area-top, 0px), env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+}
+
+.pie-modal {
+  padding: 6px 10px;
+  padding-bottom: calc(6px + max(var(--ion-safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)));
+}
+
+.contenido-modal {
+  --padding-bottom: max(var(--ion-safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+}
+
+/* Cilindro ya agregado al recojo (en la lista de "Cilindros por recoger") */
+.fila-cilindro.fila-seleccionada {
+  background: #f0fdfa;
+  border-color: #0d9488;
+
+  .fila-flecha {
+    color: #0d9488;
+    font-size: 1.5rem;
+  }
+}
+
+/* ===== Rediseño: modo de recojo, filtro de fecha y filas de la lista ===== */
+.modo-recojo {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin: 6px 0 12px;
+  background: #f1f5f9;
+  border-radius: 14px;
+
+  .modo-btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 11px;
+    background: transparent;
+    color: #475569;
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+    line-height: 1.15;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+
+    ion-icon {
+      font-size: 1.05rem;
+      flex-shrink: 0;
+    }
+
+    &.activo {
+      background: linear-gradient(135deg, #0d9488, #0f766e);
+      color: #ffffff;
+      box-shadow: 0 4px 10px rgba(13, 148, 136, 0.35);
+    }
+  }
+}
+
+.barra-fecha-toolbar {
+  --background: #0d9488;
+  --padding-start: 12px;
+  --padding-end: 12px;
+  --padding-top: 0;
+  --padding-bottom: 12px;
+  --border-width: 0;
+}
+
+.filtro-fecha {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  .filtro-fecha-campo {
+    flex: 1 1 170px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px;
+    background: #ffffff;
+    border-radius: 14px;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.12);
+    border: 2px solid transparent;
+    transition: border-color 0.2s ease;
+
+    > ion-icon {
+      font-size: 1.35rem;
+      color: #0d9488;
+      flex-shrink: 0;
+    }
+
+    &.con-fecha {
+      border-color: #5eead4;
+    }
+
+    .filtro-fecha-texto {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+
+      small {
+        font-size: 0.64rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #64748b;
+        line-height: 1.1;
+      }
+
+      input[type='date'] {
+        width: 100%;
+        border: none;
+        outline: none;
+        background: transparent;
+        padding: 0;
+        font-family: inherit;
+        font-size: 0.95rem;
+        font-weight: 800;
+        color: #0f172a;
+        min-height: 22px;
+      }
+    }
+  }
+
+  .chip-fecha {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 36px;
+    padding: 0 14px;
+    border: 1.5px solid rgba(255, 255, 255, 0.7);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease;
+
+    ion-icon {
+      font-size: 1rem;
+    }
+
+    &.activo {
+      background: #ffffff;
+      color: #0f766e;
+      border-color: #ffffff;
+    }
+
+    &.chip-limpiar {
+      background: rgba(15, 23, 42, 0.22);
+      border-color: transparent;
+    }
+  }
+}
+
+/* Botón "Toda la salida" */
+.btn-toda-salida {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 6px 8px 6px 12px;
+  border: 1.5px solid #99f6e4;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f0fdfa, #ccfbf1);
+  color: #0f766e;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: transform 0.1s ease, box-shadow 0.2s ease;
+
+  ion-icon {
+    font-size: 1rem;
+  }
+
+  .contador-salida {
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    background: #0d9488;
+    color: #ffffff;
+    font-size: 0.72rem;
+    font-weight: 800;
+  }
+
+  &:active {
+    transform: scale(0.97);
+    box-shadow: inset 0 2px 4px rgba(13, 148, 136, 0.25);
+  }
+}
+
+/* Filas de la lista un poco más suaves */
+.fila-cilindro {
+  border-radius: 18px;
+  border: 1px solid #e2e8f0;
+  border-left: 6px solid #0d9488;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.07);
+  transition: transform 0.1s ease, box-shadow 0.2s ease;
+
+  &:active {
+    transform: scale(0.99);
+  }
+
+  .fila-icono {
+    border-radius: 14px;
+    background: linear-gradient(135deg, #ccfbf1, #99f6e4);
+  }
+
+  .fila-acciones ion-button {
+    --border-radius: 999px;
+    --box-shadow: 0 3px 8px rgba(34, 197, 94, 0.35);
+  }
+}
+
+.fila-cilindro.fila-seleccionada {
+  border-color: #0d9488;
+  box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.25), 0 6px 16px rgba(15, 23, 42, 0.07);
+}
+
+/* ===== Cilindros que salieron JUNTOS (salida de 2 o más): cada grupo con su propio color ===== */
+.grupo-0 { --g: #ea580c; --g-bg: #fff1e6; }
+.grupo-1 { --g: #7c3aed; --g-bg: #f1ebff; }
+.grupo-2 { --g: #2563eb; --g-bg: #e8f0ff; }
+.grupo-3 { --g: #db2777; --g-bg: #ffe9f3; }
+.grupo-4 { --g: #ca8a04; --g-bg: #fff8d6; }
+.grupo-5 { --g: #dc2626; --g-bg: #ffe9e9; }
+
+.fila-cilindro.fila-grupo {
+  background: var(--g-bg);
+  border: 2px solid var(--g);
+  border-left: 9px solid var(--g);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.1), 0 0 0 3px var(--g-bg);
+
+  .fila-icono {
+    background: var(--g);
+    color: #ffffff;
+  }
+
+  .fila-meta .meta-linea ion-icon {
+    color: var(--g);
+  }
+
+  .btn-toda-salida {
+    background: #ffffff;
+    border-color: var(--g);
+    color: var(--g);
+
+    .contador-salida {
+      background: var(--g);
+    }
+  }
+
+  .fila-acciones .fila-flecha {
+    color: var(--g);
+  }
+
+  &.fila-seleccionada {
+    border-color: var(--g);
+    box-shadow: 0 0 0 3px var(--g), 0 6px 16px rgba(15, 23, 42, 0.12);
+  }
+}
+
+.etiqueta-grupo {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 6px;
+  padding: 3px 10px 3px 8px;
+  border-radius: 999px;
+  background: var(--g);
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+
+  ion-icon {
+    font-size: 0.9rem;
+  }
+}
+
+/* ===== Compactación: tarjetas por cilindro (cliente y proveedor) ===== */
+.cylinder-detail-card {
+  margin-bottom: 10px;
+
+  ion-card-content {
+    padding: 12px;
+  }
+
+  .cylinder-title {
+    padding-bottom: 6px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid #e2e8f0;
+
+    h3 {
+      font-size: 1rem;
+    }
+
+    .badge-estado {
+      font-size: 0.68rem;
+      padding: 3px 8px;
+    }
+
+    ion-button {
+      --padding-start: 6px;
+      --padding-end: 6px;
+      margin: 0;
+      height: 30px;
+    }
+  }
+
+  /* Marca y capacidad como "píldoras" en una sola línea */
+  .info-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+
+    p {
+      padding: 3px 10px;
+      background: #f1f5f9;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      line-height: 1.3;
+    }
+  }
+
+  /* Ubicación actual: cuadrícula de 2 columnas, etiqueta arriba y dato abajo */
+  .origen-badge-box {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 10px;
+    margin-top: 0;
+    padding: 10px;
+    border-width: 1px;
+    border-radius: 12px;
+
+    .label {
+      grid-column: 1 / -1;
+      margin: 0;
+      font-size: 0.64rem;
+
+      &[style] {
+        margin-top: 2px !important;
+      }
+    }
+
+    .location-tag {
+      align-items: flex-start;
+      gap: 6px;
+      margin: 0;
+      min-width: 0;
+      font-size: 0.8rem;
+      line-height: 1.2;
+      font-weight: 700;
+
+      &:first-of-type {
+        grid-column: 1 / -1;
+      }
+
+      ion-icon {
+        font-size: 1rem;
+        margin-top: 1px;
+      }
+
+      span {
+        min-width: 0;
+        word-break: break-word;
+      }
+
+      strong {
+        display: block;
+        margin-bottom: 1px;
+        font-size: 0.6rem;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #b45309;
+      }
+    }
+
+    > ion-button {
+      grid-column: 1 / -1;
+      margin: 2px 0 0;
+      --border-radius: 10px;
+      font-size: 0.78rem;
+    }
+  }
+
+  /* Cliente/lugar y estado al recoger, sin tanto aire */
+  .campos-cilindro {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+    margin-top: 10px;
+
+    ion-item.custom-select {
+      margin: 0;
+      --min-height: 50px;
+      --border-radius: 10px;
+    }
+  }
+}
+
+.btn-resto-salida {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1.5px dashed #0d9488;
+  border-radius: 10px;
+  background: #f0fdfa;
+  color: #0f766e;
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+
+  ion-icon {
+    font-size: 1rem;
+    flex-shrink: 0;
+  }
+
+  &:active {
+    background: #ccfbf1;
+  }
+}
+
+/* Motivo del servicio: opciones en 2 columnas */
+.servicios-box {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 10px;
+  margin: 10px 0 0;
+  padding: 10px;
+  border-width: 1px;
+  border-radius: 12px;
+
+  .servicios-titulo,
+  .servicios-total,
+  .hint-text {
+    grid-column: 1 / -1;
+  }
+
+  .servicios-titulo {
+    margin-bottom: 4px;
+    font-size: 0.64rem;
+  }
+
+  .servicio-fila {
+    padding: 4px 0;
+    border-bottom: none;
+    min-width: 0;
+
+    ion-checkbox {
+      font-size: 0.8rem;
+      --size: 20px;
+    }
+
+    /* con costo / tipo de marca abiertos, la opción ocupa todo el ancho */
+    &:has(.servicio-extra) {
+      grid-column: 1 / -1;
+    }
+
+    .servicio-extra {
+      margin-top: 4px;
+      padding-left: 0;
+
+      ion-select,
+      ion-input {
+        min-height: 40px;
+      }
+    }
+  }
+
+  .servicios-total {
+    margin: 6px 0 0;
+    padding-top: 6px;
+    border-top: 1px dashed #99f6e4;
+    font-size: 0.82rem;
+  }
+
+  .hint-text {
+    margin: 0;
+    font-size: 0.68rem;
+  }
+}
+
+/* Recojo de proveedor: filas más juntas */
+.fila-prov {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+
+  .fila-prov-cab {
+    gap: 6px;
+
+    .fila-prov-serie {
+      font-size: 1rem;
+    }
+
+    ion-button {
+      --padding-start: 6px;
+      --padding-end: 6px;
+      height: 30px;
+    }
+  }
+
+  .fila-prov-meta {
+    margin: 2px 0 4px;
+    font-size: 0.8rem;
+    line-height: 1.35;
+
+    &.chica {
+      margin: 0 0 4px;
+      font-size: 0.74rem;
+    }
+  }
+
+  .fila-prov-pregunta {
+    margin: 8px 0 4px;
+    font-size: 0.72rem;
+  }
+
+  .fila-prov-botones {
+    gap: 6px;
+  }
+
+  .opcion {
+    min-height: 38px;
+    padding: 0 12px;
+    border-width: 1.5px;
+    border-radius: 10px;
+    font-size: 0.82rem;
+  }
+
+  .opcion-ph {
+    margin-top: 8px;
+    font-size: 0.78rem;
+  }
+
+  .fila-prov-ph {
+    margin-top: 8px;
+    gap: 6px;
+  }
+}
+
+.paso-titulo {
+  margin: 12px 0 0;
+  font-size: 0.8rem;
+}
+
+/* ===== Tarjeta de cilindro plegable: resumen arriba, resto al tocar ===== */
+.cylinder-detail-card.tarjeta-cil {
+  margin: 0 0 8px;
+  border-left: 5px solid #0d9488;
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+
+  ion-card-content {
+    padding: 8px 10px;
+  }
+
+  .cil-resumen {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .cil-cab {
+    margin-bottom: 6px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid #e2e8f0;
+    gap: 6px;
+
+    h3 {
+      flex: 1;
+      min-width: 0;
+      font-size: 0.92rem;
+      word-break: break-all;
+    }
+
+    .cil-cab-acciones {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .badge-estado {
+      font-size: 0.62rem;
+      padding: 2px 7px;
+    }
+
+    ion-button {
+      height: 26px;
+      --padding-start: 4px;
+      --padding-end: 4px;
+      font-size: 0.9rem;
+    }
+
+    .cil-chevron {
+      font-size: 1.2rem;
+      color: #0d9488;
+      transition: transform 0.2s ease;
+    }
+  }
+
+  &.abierta .cil-cab .cil-chevron {
+    transform: rotate(180deg);
+  }
+
+  /* Resumen más pequeño para ver muchas tarjetas a la vez */
+  .info-grid {
+    margin-bottom: 6px;
+    gap: 4px;
+
+    p {
+      padding: 2px 8px;
+      font-size: 0.7rem;
+    }
+  }
+
+  .origen-badge-box {
+    padding: 6px 8px;
+    gap: 5px 8px;
+    border-radius: 10px;
+
+    .label {
+      font-size: 0.58rem;
+    }
+
+    .location-tag {
+      gap: 4px;
+      font-size: 0.72rem;
+
+      ion-icon {
+        font-size: 0.85rem;
+      }
+
+      strong {
+        font-size: 0.54rem;
+      }
+    }
+  }
+
+  &.abierta {
+    box-shadow: 0 6px 16px rgba(13, 148, 136, 0.18);
+    border-left-color: #0f766e;
+  }
+
+  .cil-detalle {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed #99f6e4;
+    animation: cilDesplegar 0.18s ease-out;
+
+    .prestamo-box {
+      margin-bottom: 0;
+    }
+  }
+}
+
+@keyframes cilDesplegar {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* La etiqueta "Salida de N cilindros" ahora es un botón: selecciona toda la salida */
+button.etiqueta-grupo {
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+  padding-right: 4px;
+  -webkit-tap-highlight-color: transparent;
+
+  .etiqueta-accion {
+    margin-left: 4px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #ffffff;
+    color: var(--g);
+    font-size: 0.64rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  &:active {
+    filter: brightness(0.92);
+  }
+}
+
+/* ===== Orden de servicio en pantalla: datos generales + una sola tabla ===== */
+.ov-datos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+  padding: 10px;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  border-radius: 10px;
+
+  .ov-dato {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+
+    .ov-et {
+      font-size: 0.6rem;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: #64748b;
+    }
+
+    .ov-val {
+      font-size: 0.8rem;
+      font-weight: 800;
+      color: #0f172a;
+      word-break: break-word;
+    }
+  }
+}
+
+.ov-tabla {
+  th {
+    background: #0d9488;
+    color: #ffffff;
+    border-color: #0d9488;
+  }
+
+  tbody tr:nth-child(even) td {
+    background: #f0fdfa;
+  }
+
+  td, th {
+    border-color: #cbd5e1;
+  }
+}
+
+.ov-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 10px 0 12px auto;
+  max-width: 220px;
+  padding: 7px 12px;
+  background: #ccfbf1;
+  border: 1px solid #0d9488;
+  border-radius: 8px;
+  font-weight: 800;
+  color: #0f766e;
+  font-size: 0.8rem;
+}
+
+/* Aviso: cilindro que no es de ELECTRAMETAL (devolución) */
+.aviso-ajeno {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: #fff7ed;
+  border: 1px solid #f59e0b;
+  border-radius: 10px;
+  font-size: 0.74rem;
+  line-height: 1.3;
+  color: #92400e;
+
+  ion-icon {
+    font-size: 1.1rem;
+    color: #d97706;
+    flex-shrink: 0;
+  }
+}
+
+/* La línea "Propiedad" puede ser larga (muestra de dónde se leyó): que no se salga de la tarjeta */
+.cylinder-detail-card .info-grid p {
+  max-width: 100%;
+  word-break: break-word;
+  border-radius: 12px;
+}
+
+
+/* Selector: de quién es el cilindro (ELECTRAMETAL = devolución, Cliente = orden de servicio) */
+.propiedad-toggle {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  margin: 0 0 8px;
+
+  .pt-titulo {
+    align-self: center;
+    font-size: 0.7rem;
+    font-weight: 800;
+    color: #475569;
+    white-space: nowrap;
+  }
+
+  button {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 6px 4px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 10px;
+    background: #f8fafc;
+    color: #475569;
+    font-family: inherit;
+    font-size: 0.74rem;
+    font-weight: 800;
+    line-height: 1.15;
+
+    small {
+      font-size: 0.6rem;
+      font-weight: 700;
+      opacity: 0.85;
+    }
+
+    &.activo {
+      background: #0d9488;
+      border-color: #0d9488;
+      color: #ffffff;
+    }
+  }
+}
+
+/* ===== Historial del recojo: una tarjeta por recojo + detalle ===== */
+.rec-lista { display: flex; flex-direction: column; gap: 10px; padding: 4px 2px 20px; }
+.rec-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: #ffffff; border: 1px solid #99f6e4; border-radius: 14px;
+  padding: 12px 8px 12px 14px; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06); cursor: pointer;
+}
+.rec-card:active { background: #f0fdfa; }
+.rec-card-info { min-width: 0; flex: 1; }
+.rec-card-cliente { font-weight: 800; color: #0f172a; font-size: 0.95rem; word-break: break-word; }
+.rec-card-meta { color: #64748b; font-size: 0.8rem; margin-top: 2px; }
+.rec-chip {
+  display: inline-block; margin-top: 6px; padding: 2px 10px; border-radius: 999px;
+  background: #ccfbf1; color: #0f766e; font-weight: 700; font-size: 0.75rem;
+}
+.rec-card-acciones { display: flex; flex-shrink: 0; }
+
+.rec-detalle { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.rec-resumen {
+  background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 12px; padding: 12px 14px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px;
+}
+.rec-resumen div:first-child { grid-column: 1 / -1; }
+.rec-resumen span { display: block; font-size: 0.68rem; font-weight: 700; color: #64748b; text-transform: uppercase; }
+.rec-resumen strong { font-size: 0.9rem; color: #0f172a; word-break: break-word; }
+.rec-cil { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; }
+.rec-cil-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.rec-cil-serie { font-size: 0.95rem; color: #0f172a; }
+.rec-cil-cap { color: #475569; font-size: 0.82rem; font-weight: 600; }
+.rec-cil-fila { display: flex; gap: 8px; font-size: 0.82rem; margin-top: 2px; }
+.rec-cil-fila span { min-width: 52px; color: #64748b; font-weight: 600; }
+.rec-cil-fila strong { color: #0f172a; font-weight: 600; word-break: break-word; }
+
+/* Pie del detalle del recojo: botones a todo el ancho y separados de la barra de navegación del teléfono */
+.rec-pie {
+  display: flex; gap: 10px; background: #ffffff; border-top: 1px solid #e2e8f0;
+  padding: 10px 14px max(env(safe-area-inset-bottom, 0px), 40px);
+}
+.rec-pie ion-button { flex: 1; margin: 0; font-weight: 700; }

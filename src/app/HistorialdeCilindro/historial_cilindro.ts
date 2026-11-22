@@ -13,10 +13,12 @@ import {
   IonContent,
   IonSearchbar,
   IonModal,
-  IonSpinner
+  IonSpinner,
+  IonFooter
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import { jsPDF } from 'jspdf';
+import { ExportadorArchivosService } from '../services/exportador-archivos';
 import {
   downloadOutline,
   peopleOutline,
@@ -30,7 +32,7 @@ import {
   arrowUpCircleOutline,
   businessOutline,
   locationOutline,
-  chevronForwardOutline, barcodeOutline, documentTextOutline, createOutline, trashOutline, printOutline } from 'ionicons/icons';
+  chevronForwardOutline, barcodeOutline, documentTextOutline, createOutline, trashOutline, printOutline, eyeOutline } from 'ionicons/icons';
 
 type TipoEvento = 'REGISTRO' | 'INGRESO' | 'SALIDA' | 'RECOJO';
 
@@ -78,6 +80,24 @@ interface CilindroHistorial {
   estancias: EstanciaAlmacen[];
 }
 
+/** Una fila de "Clientes que lo tuvieron" o "Almacenes donde estuvo" en la vista previa. */
+interface PeriodoVista {
+  nombre: string;
+  desde: string;
+  hasta: string;     // '' = todavía sigue ahí
+  actual: boolean;
+}
+
+/** Lo mismo que se imprime en el PDF, ya convertido a texto para mostrarlo antes de descargar. */
+interface VistaPdf {
+  item: CilindroHistorial;
+  perfil: string;
+  datos: { t: string; v: string }[];
+  tenencias: PeriodoVista[];
+  estancias: PeriodoVista[];
+  movimientos: { fecha: string; hora: string; titulo: string; detalle: string; extra: string }[];
+}
+
 @Component({
   selector: 'app-historial-cilindro',
   templateUrl: './historial_cilindro.html',
@@ -96,7 +116,8 @@ interface CilindroHistorial {
     IonContent,
     IonSearchbar,
     IonModal,
-    IonSpinner
+    IonSpinner,
+    IonFooter
   ]
 })
 export class HistorialDeCilindroPage implements OnInit {
@@ -118,9 +139,10 @@ export class HistorialDeCilindroPage implements OnInit {
   constructor(
     private supabaseService: SupabaseService,
     private cdRef: ChangeDetectorRef,
-    private navCtrl: NavController
+    private navCtrl: NavController,
+    private archivos: ExportadorArchivosService
   ) {
-    addIcons({arrowBackOutline,barcodeOutline,documentTextOutline,searchOutline,createOutline,trashOutline,printOutline,downloadOutline,peopleOutline,flaskOutline,timeOutline,addCircleOutline,arrowDownCircleOutline,exitOutline,arrowUpCircleOutline,businessOutline,locationOutline,chevronForwardOutline});
+    addIcons({eyeOutline,arrowBackOutline,barcodeOutline,documentTextOutline,searchOutline,createOutline,trashOutline,printOutline,downloadOutline,peopleOutline,flaskOutline,timeOutline,addCircleOutline,arrowDownCircleOutline,exitOutline,arrowUpCircleOutline,businessOutline,locationOutline,chevronForwardOutline});
   }
 
   ngOnInit() {
@@ -605,9 +627,89 @@ export class HistorialDeCilindroPage implements OnInit {
     }
   }
 
-  async descargarPdf(item: CilindroHistorial) {
+  /** Texto de la situación actual del cilindro (lo usan el PDF y la vista previa). */
+  private textoEstado(item: CilindroHistorial): string {
+    const estanciaActual = item.estancias[0] && item.estancias[0].hasta === null ? item.estancias[0] : null;
+    const tenenciaActual = item.tenencias[0] && item.tenencias[0].hasta === null ? item.tenencias[0] : null;
+    return item.situacion === 'DENTRO'
+      ? (estanciaActual ? `Dentro de planta - Almacén: ${estanciaActual.almacen}` : 'Dentro de planta')
+      : item.situacion === 'FUERA'
+        ? (tenenciaActual ? `Fuera de planta - En poder de: ${tenenciaActual.cliente.toUpperCase()}` : 'Fuera de planta')
+        : 'Sin movimientos';
+  }
+
+  // ----- Vista previa: primero se ve el historial y desde ahí se descarga el PDF -----
+
+  vpAbierta = false;
+  vpCargando = false;
+  vp: VistaPdf | null = null;
+
+  async abrirVistaPrevia(item: CilindroHistorial) {
+    if (this.vpCargando) return;
+    this.vpCargando = true;
+    try {
+      const perfil = await this.obtenerPerfil();
+      const ahora = new Date();
+      const periodo = (nombre: string, p: { desde: Date; conHoraDesde: boolean; hasta: Date | null; conHoraHasta: boolean }): PeriodoVista => ({
+        nombre: nombre.toUpperCase(),
+        desde: this.fmtFechaHora(p.desde, p.conHoraDesde),
+        hasta: p.hasta ? this.fmtFechaHora(p.hasta, p.conHoraHasta) : '',
+        actual: !p.hasta
+      });
+      const cronologicos = [...item.eventos].sort((a, b) => a.fecha.getTime() - b.fecha.getTime());
+
+      this.vp = {
+        item,
+        perfil,
+        datos: [
+          { t: 'Serie', v: item.serie },
+          { t: 'Tipo de gas', v: item.tipoGas },
+          { t: 'Capacidad', v: item.capacidad },
+          { t: 'Propietario', v: item.clienteNombre },
+          { t: 'Documento', v: item.clienteDoc },
+          { t: 'Estado actual', v: this.textoEstado(item) },
+          { t: 'Descargado por', v: perfil },
+          { t: 'Emitido', v: `${this.fmtFecha(ahora)} ${this.fmtHora(ahora)}` }
+        ],
+        tenencias: item.tenencias.map(t => periodo(t.cliente, t)),
+        estancias: item.estancias.map(e => periodo(e.almacen, e)),
+        movimientos: cronologicos.map(e => ({
+          fecha: this.fmtFecha(e.fecha),
+          hora: e.conHora ? this.fmtHora(e.fecha) : '',
+          titulo: e.titulo,
+          detalle: `${e.etiqueta}: ${e.detalle.toUpperCase()}`,
+          extra: e.extra || ''
+        }))
+      };
+      this.vpAbierta = true;
+    } finally {
+      this.vpCargando = false;
+      this.cdRef.detectChanges();
+    }
+  }
+
+  cerrarVistaPrevia() {
+    this.vpAbierta = false;
+  }
+
+  /** Después de ver el historial, se descarga el PDF (funciona también en el APK de Android). */
+  async confirmarDescarga() {
+    const v = this.vp;
+    if (!v) return;
+    this.vpAbierta = false;
+    await this.descargarPdf(v.item, v.perfil);
+  }
+
+  /** Arma el PDF y lo entrega con el servicio de archivos, que sabe guardarlo en Android. */
+  async descargarPdf(item: CilindroHistorial, perfilYaObtenido?: string) {
+    const doc = await this.construirPdf(item, perfilYaObtenido);
+    const nombre = item.serie.replace(/[^a-zA-Z0-9_-]/g, '_');
+    this.archivos.exportarPdf(doc, `historial_${nombre}.pdf`);
+  }
+
+  private async construirPdf(item: CilindroHistorial, perfilYaObtenido?: string): Promise<jsPDF> {
     const logo = await this.cargarLogo();
-    const perfil = await this.obtenerPerfil();
+    const perfil = perfilYaObtenido ?? await this.obtenerPerfil();
     const doc = new jsPDF({ unit: 'mm', format: 'a4' });
     const M = 14;
     const ANCHO = 210;
@@ -644,13 +746,7 @@ export class HistorialDeCilindroPage implements OnInit {
     y += 7;
 
     // Datos del cilindro
-    const estanciaActual = item.estancias[0] && item.estancias[0].hasta === null ? item.estancias[0] : null;
-    const tenenciaActual = item.tenencias[0] && item.tenencias[0].hasta === null ? item.tenencias[0] : null;
-    const estado = item.situacion === 'DENTRO'
-      ? (estanciaActual ? `Dentro de planta - Almacén: ${estanciaActual.almacen}` : 'Dentro de planta')
-      : item.situacion === 'FUERA'
-        ? (tenenciaActual ? `Fuera de planta - En poder de: ${tenenciaActual.cliente.toUpperCase()}` : 'Fuera de planta')
-        : 'Sin movimientos';
+    const estado = this.textoEstado(item);
     const datos: [string, string][] = [
       ['Serie', item.serie],
       ['Tipo de gas', item.tipoGas],
@@ -745,8 +841,7 @@ export class HistorialDeCilindroPage implements OnInit {
       y += alto;
     });
 
-    const nombre = item.serie.replace(/[^a-zA-Z0-9_-]/g, '_');
-    doc.save(`historial_${nombre}.pdf`);
+    return doc;
   }
 
   // ===== BÚSQUEDA =====

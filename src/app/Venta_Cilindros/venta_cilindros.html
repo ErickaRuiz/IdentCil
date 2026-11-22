@@ -10,7 +10,7 @@
 
     <ion-toolbar class="custom-toolbar">
         <ion-searchbar
-            [placeholder]="vista === 'vender' ? 'Buscar por Serie, Gas o Propietario...' : 'Buscar por Serie, Gas o Comprador...'"
+            [placeholder]="vista === 'vender' ? 'Serie, gas o propietario...' : 'Serie, gas o comprador...'"
             [debounce]="150" [(ngModel)]="filtro" (ionInput)="filtrarCilindros($event)">
         </ion-searchbar>
     </ion-toolbar>
@@ -291,42 +291,23 @@
 
                 </div>
 
-                <div class="comp-scroll">
-                    <table class="comp-det">
-                        <thead>
-                            <tr>
-                                <th>Ítem</th>
-                                <th>Almacén</th>
-                                <th>Nro. Serie</th>
-                                <th>Tipo de Gas</th>
-                                <th>Capacidad</th>
-                                <th>U.M</th>
-                                <th>Qty</th>
-                                <th class="der">Precio</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr *ngFor="let it of v.items; let i = index">
-                                <td>{{ i + 1 }}</td>
-                                <td>{{ it.almacen }}</td>
-                                <td><strong>{{ it.serie }}</strong></td>
-                                <td>{{ it.gas }}</td>
-                                <td>{{ it.capValor }}</td>
-                                <td>{{ it.um || '-' }}</td>
-                                <td>1</td>
-                                <td class="der">{{ it.precio != null ? ('S/ ' + (it.precio | number:'1.2-2')) : '-' }}</td>
-                            </tr>
-                        </tbody>
-                        <tfoot>
-                            <tr>
-                                <td colspan="6">TOTAL</td>
-                                <td>{{ v.items.length }}</td>
-                                <td class="der">S/ {{ v.total | number:'1.2-2' }}</td>
-                            </tr>
-                        </tfoot>
-                    </table>
+                <!-- Detalle de la venta: una tarjeta por cilindro (se adapta al ancho del celular) -->
+                <div class="comp-items">
+                    <div class="comp-items-cab">Detalle de la venta</div>
+                    <div class="comp-item" *ngFor="let it of v.items; let i = index">
+                        <span class="comp-item-n">{{ i + 1 }}</span>
+                        <div class="comp-item-info">
+                            <strong>{{ it.serie }}</strong>
+                            <small>{{ it.gas }} · {{ it.capValor }}{{ it.um ? ' ' + it.um : '' }}</small>
+                            <small>Almacén: {{ it.almacen }} · Cant. 1</small>
+                        </div>
+                        <span class="comp-item-precio">{{ it.precio != null ? ('S/ ' + (it.precio | number:'1.2-2')) : '-' }}</span>
+                    </div>
+                    <div class="comp-items-total">
+                        <span>TOTAL · {{ v.items.length }} {{ v.items.length === 1 ? 'cilindro' : 'cilindros' }}</span>
+                        <strong>S/ {{ v.total | number:'1.2-2' }}</strong>
+                    </div>
                 </div>
-                <p class="comp-leyenda">U.M = Unidad de medida · Qty = Cantidad</p>
                 <p class="comp-sin-valor">Documento sin valor tributario.</p>
             </div>
         </ion-content>

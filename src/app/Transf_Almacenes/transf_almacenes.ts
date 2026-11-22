@@ -167,8 +167,23 @@ export class TransfAlmacenesPage {
   }
 
   async ionViewWillEnter() {
+    this.ajustarTopeInferior();
     await this.cargarAlmacenes();
     await this.cargarCilindrosDelOrigen();
+  }
+
+  // Tope inferior: si el celular no informa la altura de su barra de navegación
+  // (botones de Android), se reserva el espacio para que el contenido no pase por detrás.
+  private ajustarTopeInferior() {
+    const sonda = document.createElement('div');
+    sonda.style.cssText =
+      'position:fixed;left:0;bottom:0;width:1px;height:0;visibility:hidden;pointer-events:none;' +
+      'padding-bottom:max(env(safe-area-inset-bottom,0px),var(--ion-safe-area-bottom,0px),var(--safe-area-inset-bottom,0px))';
+    document.body.appendChild(sonda);
+    const medido = parseFloat(getComputedStyle(sonda).paddingBottom) || 0;
+    sonda.remove();
+    const px = medido > 0 ? 0 : Capacitor.getPlatform() === 'android' ? 48 : 0;
+    document.documentElement.style.setProperty('--tope-abajo', px + 'px');
   }
 
   // =====================================================

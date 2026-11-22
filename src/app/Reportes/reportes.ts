@@ -11,7 +11,9 @@ import {
   IonIcon,
   IonContent,
   IonSearchbar,
-  IonSpinner
+  IonSpinner,
+  IonModal,
+  IonFooter
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import {
@@ -27,11 +29,13 @@ import {
   closeCircleOutline,
   flaskOutline,
   chevronForwardOutline,
-  alertCircleOutline
+  alertCircleOutline,
+  eyeOutline
 } from 'ionicons/icons';
 import { jsPDF } from 'jspdf';
 import { SupabaseService } from '../services/supabase';
 import { ExportadorArchivosService } from '../services/exportador-archivos';
+import JsBarcode from 'jsbarcode';
 
 type TipoMov = 'INGRESO' | 'SALIDA' | 'RECOJO';
 type IdReporte = 'calle' | 'planta' | 'ph' | 'movimientos';
@@ -73,6 +77,7 @@ interface TablaReporte {
   resumen: string[];
   vista: VistaResumen;                // resumen compacto para la pantalla
   idxTitulo: number;                  // columna que hace de título en la vista previa
+  idxBarras?: number;                 // columna cuyo valor (la serie) se dibuja como código de barras
 }
 
 const SIN_UBICACION = 'Sin movimientos (ubicación no registrada)';
@@ -94,7 +99,9 @@ const SIN_UBICACION = 'Sin movimientos (ubicación no registrada)';
     IonIcon,
     IonContent,
     IonSearchbar,
-    IonSpinner
+    IonSpinner,
+    IonModal,
+    IonFooter
   ]
 })
 export class ReportesPage {
@@ -165,7 +172,8 @@ export class ReportesPage {
       closeCircleOutline,
       flaskOutline,
       chevronForwardOutline,
-      alertCircleOutline
+      alertCircleOutline,
+      eyeOutline
     });
 
     const hoy = new Date();
@@ -726,8 +734,8 @@ export class ReportesPage {
       id: 'planta',
       titulo: 'Inventario de cilindros en planta',
       subtitulo: filtros || 'Todos los cilindros que están dentro de planta',
-      cols: [{ t: 'Serie', w: 24 }, { t: 'Código', w: 22 }, { t: 'Propietario', w: 40 }, { t: 'Tipo de gas', w: 26 }, { t: 'Capacidad', w: 24 }, { t: 'Estado', w: 18 }, { t: 'Almacén', w: 28 }],
-      filas: items.map(i => [i.serie, i.codigo, i.propietario, i.gas, i.capacidad, i.estado, i.almacen]),
+      cols: [{ t: 'Serie', w: 22 }, { t: 'Código de barras', w: 44 }, { t: 'Propietario', w: 34 }, { t: 'Tipo de gas', w: 22 }, { t: 'Capacidad', w: 20 }, { t: 'Estado', w: 14 }, { t: 'Almacén', w: 26 }],
+      filas: items.map(i => [i.serie, i.serie, i.propietario, i.gas, i.capacidad, i.estado, i.almacen]),
       alertas: items.map(i => i.almacen === SIN_UBICACION),
       resumen: [
         buscando ? `Cilindros encontrados: ${items.length}` : `Total dentro de planta: ${items.length} cilindro(s)`,
@@ -746,7 +754,8 @@ export class ReportesPage {
         detalleTitulo: 'Ver por almacén',
         detalle: Array.from(porAlmacen.entries()).map(([alm, n]) => ({ k: alm, n }))
       },
-      idxTitulo: 0
+      idxTitulo: 0,
+      idxBarras: 1
     };
   }
 
@@ -856,6 +865,37 @@ export class ReportesPage {
   }
 
   /** Etiquetas de las columnas que no son el título (para la vista previa en tarjetas). */
+  private cacheBarras = new Map<string, string>();
+
+  /**
+   * Código de barras (CODE128, solo el número de serie) como imagen, igual que en Historial de ingresos.
+   * Se guarda en memoria para no regenerarlo. Devuelve '' si la serie no se puede codificar.
+   */
+  codigoBarrasDe(serie: string): string {
+    const k = String(serie ?? '').trim();
+    if (!k) return '';
+    let img = this.cacheBarras.get(k);
+    if (img === undefined) {
+      try {
+        const canvas = document.createElement('canvas');
+        JsBarcode(canvas, k, {
+          format: 'CODE128',
+          width: 2,
+          height: 60,
+          displayValue: false,
+          margin: 8,
+          background: '#ffffff',
+          lineColor: '#000000'
+        });
+        img = canvas.toDataURL('image/png');
+      } catch {
+        img = '';
+      }
+      this.cacheBarras.set(k, img);
+    }
+    return img;
+  }
+
   columnasSecundarias(t: TablaReporte): { t: string; i: number }[] {
     return t.cols.map((c, i) => ({ t: c.t, i })).filter(c => c.i !== t.idxTitulo);
   }
@@ -921,7 +961,7 @@ export class ReportesPage {
   }
 
   /** Dibuja una tabla con encabezado verde claro que se repite en cada página. */
-  private dibujarTabla(doc: jsPDF, y: number, cols: { t: string; w: number }[], filas: string[][], alertas?: boolean[]): number {
+  private dibujarTabla(doc: jsPDF, y: number, cols: { t: string; w: number }[], filas: string[][], alertas?: boolean[], idxBarras = -1): number {
     const M = 14;
     const W = 182;
 
@@ -940,9 +980,9 @@ export class ReportesPage {
     filas.forEach((fila, idx) => {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
-      const celdas = fila.map((v, i) => doc.splitTextToSize(String(v ?? ''), cols[i].w - 3) as string[]);
+      const celdas = fila.map((v, i) => i === idxBarras ? [''] : doc.splitTextToSize(String(v ?? ''), cols[i].w - 3) as string[]);
       const lineas = Math.max(...celdas.map(c => c.length), 1);
-      const alto = lineas * 4 + 2;
+      const alto = Math.max(lineas * 4 + 2, idxBarras >= 0 ? 11 : 0);
 
       if (y + alto > 280) {
         doc.addPage();
@@ -954,7 +994,19 @@ export class ReportesPage {
 
       if (alertas && alertas[idx]) doc.setTextColor(185, 28, 28);
       let x = M + 2;
-      celdas.forEach((c, i) => { doc.text(c, x, y); x += cols[i].w; });
+      celdas.forEach((c, i) => {
+        if (i === idxBarras) {
+          const img = this.codigoBarrasDe(fila[i]);
+          if (img) {
+            doc.addImage(img, 'PNG', x, y - 2.5, cols[i].w - 3, 7);
+          } else {
+            doc.text('-', x, y);
+          }
+        } else {
+          doc.text(c, x, y);
+        }
+        x += cols[i].w;
+      });
       doc.setTextColor(0, 0, 0);
 
       y += alto;
@@ -995,7 +1047,7 @@ export class ReportesPage {
       doc.setFontSize(10);
       doc.text('No hay registros con estos filtros.', 14, y);
     } else {
-      this.dibujarTabla(doc, y, t.cols, t.filas, t.alertas);
+      this.dibujarTabla(doc, y, t.cols, t.filas, t.alertas, t.idxBarras ?? -1);
     }
 
     this.numerarPaginas(doc);
@@ -1073,6 +1125,132 @@ export class ReportesPage {
     return doc;
   }
 
+  // ---- Vista previa: se ve el reporte antes de descargarlo, imprimirlo o pasarlo a Excel ----
+
+  vpAbierta = false;
+  vp: {
+    origen: 'tabla' | 'cilindro';
+    modo: 'pdf' | 'imprimir' | 'excel';
+    titulo: string;
+    subtitulo: string;
+    resumen: string[];
+    vista: VistaResumen | null;
+    idxTitulo: number;
+    idxBarras: number;
+    situacion: string;
+    carac: { t: string; v: string }[];
+    cols: string[];
+    filas: string[][];
+    alertas: boolean[];
+    total: number;
+    limite: number;
+  } | null = null;
+
+  abrirVistaPrevia(origen: 'tabla' | 'cilindro', modo: 'pdf' | 'imprimir' | 'excel') {
+    const LIMITE = 300;
+
+    if (origen === 'tabla') {
+      const t = this.tabla;
+      if (!t) return;
+      const ib = t.idxBarras ?? -1;
+      const quitar = modo === 'excel' && ib >= 0;   // en Excel la serie ya sale en su columna
+      this.vp = {
+        origen, modo,
+        titulo: t.titulo,
+        subtitulo: t.subtitulo,
+        resumen: t.resumen,
+        vista: t.vista,
+        idxTitulo: t.idxTitulo,
+        situacion: '',
+        carac: [],
+        idxBarras: quitar ? -1 : ib,
+        cols: t.cols.map(x => x.t).filter((_, i) => !(quitar && i === ib)),
+        filas: t.filas.slice(0, LIMITE).map(f => quitar ? f.filter((_, i) => i !== ib) : f),
+        alertas: t.alertas.slice(0, LIMITE),
+        total: t.filas.length,
+        limite: LIMITE
+      };
+    } else {
+      const c = this.sel;
+      if (!c) return;
+      const cron = [...this.selMovs].sort((a, b) => a.fecha.getTime() - b.fecha.getTime());
+      const det = this.detalleSituacion();
+      this.vp = {
+        origen, modo,
+        titulo: 'Reporte de cilindro',
+        subtitulo: String(c.numero_serie || ''),
+        resumen: [],
+        vista: null,
+        idxTitulo: 0,
+        idxBarras: -1,
+        situacion: this.textoSituacion() + (det ? ' · ' + det : ''),
+        carac: [
+          { t: 'Tipo de gas', v: String(c.tipo_gas || '-').toUpperCase() },
+          { t: 'Propietario', v: String(c.clientes?.nombre_razon_social || 'SIN CLIENTE').toUpperCase() },
+          { t: 'Documento', v: `${c.clientes?.tipo_documento || 'DOC'}: ${c.clientes?.num_documento || '-'}` },
+          { t: 'Marca', v: c.marca || '-' },
+          { t: 'Año de fabricación', v: c.anio_fabricacion || '-' },
+          { t: 'Capacidad', v: this.capacidadDe(c) },
+          { t: 'Peso', v: c.peso ? `${c.peso} kg` : '-' },
+          { t: 'Color', v: c.color || '-' },
+          { t: 'Prueba hidrostática (PH)', v: c.ph || '-' },
+          { t: 'Fecha de última P.H', v: c.fecha_ph ? this.fmtIso(String(c.fecha_ph).slice(0, 10)) : '-' },
+          { t: 'Código de producto', v: this.codigoDe(c) },
+          { t: 'Estado del cilindro', v: this.estadoDe(c) },
+          { t: 'Procedencia', v: c.procedencia || '-' }
+        ],
+        cols: ['Fecha y hora', 'Movimiento', 'Detalle', 'Hecho por'],
+        filas: cron.slice(0, LIMITE).map(m => [this.fmtFechaHora(m.fecha), this.tituloMov(m), this.descripcionMov(m), m.usuario || '-']),
+        alertas: [],
+        total: cron.length,
+        limite: LIMITE
+      };
+    }
+    this.vpAbierta = true;
+  }
+
+  /** En celular, los reportes de tabla (PDF / imprimir) se ven como tarjetas; Excel y cilindro mantienen la tabla. */
+  get vpTarjetas(): boolean {
+    return !!this.vp && this.vp.origen === 'tabla' && this.vp.modo !== 'excel';
+  }
+
+  vpColumnas(): { t: string; i: number }[] {
+    const v = this.vp;
+    if (!v) return [];
+    return v.cols.map((t, i) => ({ t, i })).filter(c => c.i !== v.idxTitulo);
+  }
+
+  esLargo(valor: string): boolean {
+    return (valor || '').length > 22;
+  }
+
+  get vpTextoAccion(): string {
+    return this.vp?.modo === 'imprimir' ? 'IMPRIMIR' : this.vp?.modo === 'excel' ? 'DESCARGAR EXCEL' : 'DESCARGAR PDF';
+  }
+
+  get vpTitulo(): string {
+    return this.vp?.modo === 'excel' ? 'Vista previa del Excel' : this.vp?.modo === 'imprimir' ? 'Vista previa para imprimir' : 'Vista previa del PDF';
+  }
+
+  /** Después de ver el reporte, se hace lo que se eligió: descargar, imprimir o pasarlo a Excel. */
+  confirmarVistaPrevia() {
+    const v = this.vp;
+    if (!v) return;
+    this.vpAbierta = false;
+    if (v.origen === 'tabla') {
+      if (v.modo === 'excel') this.descargarExcel();
+      else if (v.modo === 'imprimir') this.imprimirReporte();
+      else this.descargarPdf();
+    } else {
+      if (v.modo === 'imprimir') this.imprimirCilindro();
+      else this.descargarCilindroPdf();
+    }
+  }
+
+  cerrarVistaPrevia() {
+    this.vpAbierta = false;
+  }
+
   // ---- Acciones de los botones ----
 
   private nombreArchivo(base: string): string {
@@ -1110,9 +1288,10 @@ export class ReportesPage {
     const t = this.tabla;
     if (!t) return;
     const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const ib = t.idxBarras ?? -1;   // la columna del código de barras se omite (la serie ya va en su columna)
     const lineas = [
-      t.cols.map(c => esc(c.t)).join(';'),
-      ...t.filas.map(f => f.map(esc).join(';'))
+      t.cols.filter((_, i) => i !== ib).map(c => esc(c.t)).join(';'),
+      ...t.filas.map(f => f.filter((_, i) => i !== ib).map(esc).join(';'))
     ];
     this.archivos.exportarTexto('\uFEFF' + lineas.join('\r\n'), `reporte_${t.id}_${this.isoLocal(new Date())}.csv`);
   }

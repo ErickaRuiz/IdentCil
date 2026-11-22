@@ -21,19 +21,19 @@
       </div>
 
       <div class="modo-recojo">
-        <ion-button size="small" [fill]="modoRecojo === 'cliente' ? 'solid' : 'outline'"
-          style="--background: #0d9488; --color: #ffffff; --border-color: #0d9488;" (click)="cambiarModo('cliente')">
-          Recojo de cliente
-        </ion-button>
-        <ion-button size="small" [fill]="modoRecojo === 'proveedor' ? 'solid' : 'outline'"
-          style="--background: #0d9488; --color: #ffffff; --border-color: #0d9488;" (click)="cambiarModo('proveedor')">
-          Recojo cilindros de proveedor
-        </ion-button>
+        <button type="button" class="modo-btn" [class.activo]="modoRecojo === 'cliente'" (click)="cambiarModo('cliente')">
+          <ion-icon name="person-outline"></ion-icon>
+          <span>Recojo de cliente</span>
+        </button>
+        <button type="button" class="modo-btn" [class.activo]="modoRecojo === 'proveedor'" (click)="cambiarModo('proveedor')">
+          <ion-icon name="business-outline"></ion-icon>
+          <span>Recojo de proveedor</span>
+        </button>
       </div>
 
       <p class="intro-text" *ngIf="modoRecojo === 'cliente'">
-        Busca el cilindro que vas a recoger del cliente. Al registrar el recojo,
-        el cilindro vuelve al almacén que elijas, a nombre de {{ razonSocial }}.
+        Agrega todos los cilindros que vas a recoger del cliente (búscalos, escanéalos o elígelos de la lista de
+        "Cilindros por recoger"). Al registrar el recojo, los cilindros vuelven al almacén que elijas, a nombre de {{ razonSocial }}.
       </p>
       <p class="intro-text" *ngIf="modoRecojo === 'proveedor'">
         Escanea o escribe cada cilindro que recoges del almacén del proveedor: se agrega solo a la tabla
@@ -77,45 +77,69 @@
     </ion-card-content>
   </ion-card>
 
-  <!-- Ficha del Cilindro Encontrado -->
-  <ion-card class="custom-card cylinder-detail-card" *ngIf="cilindroEncontrado">
+  <!-- Una tarjeta por cada cilindro que se va a recoger (resumen arriba; al tocarla se despliega el resto) -->
+  <ion-card class="custom-card cylinder-detail-card tarjeta-cil" [class.abierta]="it.abierto" *ngFor="let it of cilindrosRecojo; let i = index">
     <ion-card-content>
-      <div class="cylinder-title">
-        <h3>Cilindro: {{ cilindroEncontrado.numero_serie }}</h3>
-        <span class="badge-estado" [ngClass]="obtenerClaseBadgeGas(cilindroEncontrado.tipo_gas)">{{
-          cilindroEncontrado.tipo_gas || 'GAS' }}</span>
+      <div class="cil-resumen" (click)="alternarItem(it)">
+        <div class="cylinder-title cil-cab">
+          <h3>Cilindro: {{ it.ficha.numero_serie }}</h3>
+          <div class="cil-cab-acciones">
+            <span class="badge-estado" [ngClass]="obtenerClaseBadgeGas(it.ficha.tipo_gas)">{{
+              it.ficha.tipo_gas || 'GAS' }}</span>
+            <ion-button size="small" fill="clear" color="danger" (click)="$event.stopPropagation(); quitarCilindroRecojo(i)" aria-label="Quitar cilindro">
+              <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+            </ion-button>
+            <ion-icon name="chevron-down-outline" class="cil-chevron"></ion-icon>
+          </div>
+        </div>
+
+        <div class="info-grid">
+          <p><strong>Marca:</strong> <span>{{ it.ficha.marca || 'N/A' }}</span></p>
+          <p><strong>Capacidad:</strong> <span>{{ capacidadTexto(it.ficha) || 'N/A' }}</span></p>
+          <p><strong>Propiedad:</strong> <span>{{ it.propiedad || '...' }}</span></p>
+        </div>
+
+        <!-- De quién es el cilindro: ELECTRAMETAL = devolución; Cliente = orden de servicio (se puede corregir a mano) -->
+        <div class="propiedad-toggle">
+          <span class="pt-titulo">Cilindro de:</span>
+          <button type="button" [class.activo]="it.esDeElectrametal" (click)="fijarPropiedad(it, true, $event)">
+            ELECTRAMETAL<small>Devolución</small>
+          </button>
+          <button type="button" [class.activo]="!it.esDeElectrametal" (click)="fijarPropiedad(it, false, $event)">
+            Cliente<small>Orden de servicio</small>
+          </button>
+        </div>
+
+        <div class="origen-badge-box">
+          <span class="label">UBICACIÓN ACTUAL REGISTRADA</span>
+          <div class="location-tag">
+            <ion-icon name="person-outline"></ion-icon>
+            <span><strong>Lo tiene / Fue a:</strong> {{ it.origen || 'No especificado' }}</span>
+          </div>
+          <div class="location-tag">
+            <ion-icon name="business-outline"></ion-icon>
+            <span><strong>Salió de:</strong> {{ obtenerNombreAlmacenOrigen(it.ficha) || 'No especificado' }}</span>
+          </div>
+          <div class="location-tag">
+            <ion-icon name="calendar-outline"></ion-icon>
+            <span><strong>Salió el:</strong> {{ it.ficha.fecha_ultima_salida ?
+              (it.ficha.fecha_ultima_salida | date:'dd/MM/yyyy hh:mm a') : 'No registrada' }}</span>
+          </div>
+          <div class="location-tag">
+            <ion-icon name="time-outline"></ion-icon>
+            <span><strong>Estado físico registrado:</strong> {{ it.ficha.estado_fisico || 'No registrado' }}</span>
+          </div>
+        </div>
       </div>
 
-      <div class="info-grid">
-        <p><strong>Marca:</strong> <span>{{ cilindroEncontrado.marca || 'N/A' }}</span></p>
-        <p><strong>Capacidad:</strong> <span>{{ capacidadTexto(cilindroEncontrado) || 'N/A' }}</span></p>
-      </div>
-
-      <div class="origen-badge-box">
-        <span class="label">UBICACIÓN ACTUAL REGISTRADA</span>
-        <div class="location-tag">
-          <ion-icon name="person-outline"></ion-icon>
-          <span><strong>Lo tiene / Fue a:</strong> {{ origenEntidadNombre || 'No especificado' }}</span>
-        </div>
-        <div class="location-tag">
-          <ion-icon name="business-outline"></ion-icon>
-          <span><strong>Salió de:</strong> {{ obtenerNombreAlmacenOrigen() || 'No especificado' }}</span>
-        </div>
-        <div class="location-tag">
-          <ion-icon name="calendar-outline"></ion-icon>
-          <span><strong>Salió el:</strong> {{ cilindroEncontrado.fecha_ultima_salida ?
-            (cilindroEncontrado.fecha_ultima_salida | date:'dd/MM/yyyy hh:mm a') : 'No registrada' }}</span>
-        </div>
-        <div class="location-tag">
-          <ion-icon name="time-outline"></ion-icon>
-          <span><strong>Estado físico registrado:</strong> {{ cilindroEncontrado.estado_fisico || 'No registrado'
-            }}</span>
-        </div>
+      <!-- Resto de la información: solo se ve al tocar el cilindro -->
+      <div class="cil-detalle" *ngIf="it.abierto">
 
         <!-- Préstamo y pago de la salida (si los tuvo) -->
-        <ng-container *ngIf="cilindroEncontrado._prestamo as p">
-          <span class="label" *ngIf="p.vence || (p.total !== null && p.aCuenta !== null)"
-            style="display: block; margin-top: 10px;">PRÉSTAMO Y PAGO</span>
+        <div class="origen-badge-box prestamo-box"
+          *ngIf="it.ficha._prestamo && (it.ficha._prestamo.vence || (it.ficha._prestamo.total !== null && it.ficha._prestamo.aCuenta !== null))">
+          <span class="label">PRÉSTAMO Y PAGO</span>
+        <ng-container *ngIf="it.ficha._prestamo as p">
           <div class="location-tag" *ngIf="p.vence">
             <ion-icon name="time-outline"></ion-icon>
             <span><strong>Termina el préstamo:</strong> {{ formatoFechaHora(p.vence) }}
@@ -142,6 +166,64 @@
             </ion-button>
           </ng-container>
         </ng-container>
+        </div>
+
+        <!-- Si salió junto con otros cilindros en una misma salida, se pueden traer todos -->
+        <button type="button" class="btn-resto-salida" *ngIf="it.ficha._prestamo?.salidaId"
+          (click)="agregarRestoDeSalida(it.ficha, $event)">
+          <ion-icon name="layers-outline"></ion-icon>
+          <span>Agregar el resto de cilindros de esta salida</span>
+        </button>
+
+        <!-- Datos de ESTE cilindro en el recojo -->
+      <div class="aviso-ajeno" *ngIf="it.esDeElectrametal">
+        <ion-icon name="alert-circle-outline"></ion-icon>
+        <span>Este cilindro es de ELECTRAMETAL: se registra como <strong>devolución</strong>, sin orden de servicio.</span>
+      </div>
+
+      <div class="campos-cilindro">
+      <ion-item fill="outline" class="custom-select">
+        <ion-label position="stacked">Cliente / Lugar de Recojo *</ion-label>
+        <ion-input type="text" placeholder="Cliente o lugar donde se recoge" [(ngModel)]="it.cliente"
+          [ngModelOptions]="{standalone: true}"></ion-input>
+      </ion-item>
+
+      <ion-item fill="outline" class="custom-select">
+        <ion-label position="stacked">Estado al Recoger *</ion-label>
+        <ion-select [(ngModel)]="it.estado" [ngModelOptions]="{standalone: true}" interface="popover" [disabled]="!!it.esDeElectrametal">
+          <ion-select-option value="Vacío">Vacío</ion-select-option>
+          <ion-select-option value="Lleno">Lleno</ion-select-option>
+          <ion-select-option value="Devolucion">Devolucion</ion-select-option>
+          <ion-select-option value="Con Fuga / Dañado">Con Fuga / Dañado</ion-select-option>
+          <ion-select-option value="Para Mantenimiento">Para Mantenimiento</ion-select-option>
+        </ion-select>
+      </ion-item>
+      </div>
+
+        <!-- Motivo del servicio (se pueden marcar varios en un mismo cilindro). Si es devolución no lleva servicio. -->
+      <div class="servicios-box" *ngIf="it.estado !== 'Devolucion'">
+        <span class="servicios-titulo">MOTIVO DEL SERVICIO (marca con una X los que correspondan)</span>
+
+        <div class="servicio-fila" *ngFor="let sv of it.servicios">
+          <ion-checkbox [checked]="sv.marcado" labelPlacement="end"
+            (ionChange)="alternarServicio(sv, $event.detail.checked)">{{ sv.nombre }}</ion-checkbox>
+
+          <div class="servicio-extra" *ngIf="sv.marcado">
+            <ion-select *ngIf="sv.clave === 'valvula'" fill="outline" interface="popover"
+              placeholder="Tipo de marca *" [(ngModel)]="sv.marca" [ngModelOptions]="{standalone: true}">
+              <ion-select-option value="China">China</ion-select-option>
+              <ion-select-option value="Americana">Americana</ion-select-option>
+            </ion-select>
+            <ion-input type="number" inputmode="decimal" min="0" fill="outline" placeholder="Costo (S/)"
+              [(ngModel)]="sv.costo" [ngModelOptions]="{standalone: true}"></ion-input>
+          </div>
+        </div>
+
+        <p class="servicios-total">
+          Costo total del servicio: <strong>S/ {{ costoFila(it) | number:'1.2-2' }}</strong>
+        </p>
+        <p class="hint-text">Si no marcas ninguno, la orden de servicio queda solo como llenado.</p>
+      </div>
       </div>
     </ion-card-content>
   </ion-card>
@@ -174,7 +256,17 @@
         </ion-select>
       </ion-item>
 
-      <p class="paso-titulo">4. Escanea o escribe cada cilindro (arriba) y revisa su estado</p>
+      <ion-button expand="block" fill="outline" size="small"
+        style="--border-color: #0d9488; --color: #0d9488; margin: 4px 0 10px;"
+        [disabled]="!proveedorId || cargandoSalidasProv" (click)="traerCilindrosDeSalidaProveedor()">
+        <ion-spinner *ngIf="cargandoSalidasProv" name="crescent"></ion-spinner>
+        <ng-container *ngIf="!cargandoSalidasProv">
+          <ion-icon name="cube-outline" slot="start"></ion-icon>
+          Traer los cilindros de una salida a este proveedor
+        </ng-container>
+      </ion-button>
+
+      <p class="paso-titulo">4. Escanea o escribe cada cilindro (arriba), o trae toda una salida, y revisa su estado</p>
 
       <!-- Una tarjeta por cilindro (se ve bien en el celular) -->
       <div class="fila-prov" *ngFor="let f of filasProveedor; let i = index">
@@ -275,17 +367,14 @@
     <ion-card class="custom-card">
       <ion-card-content>
 
-        <!-- Cliente / Ubicación -->
-        <ion-item fill="outline" class="custom-select">
-          <ion-label position="stacked">Cliente / Lugar de Recojo *</ion-label>
-          <ion-input type="text" placeholder="Se autocompleta al buscar el cilindro" [(ngModel)]="recojo.cliente"
-            name="cliente" required>
-          </ion-input>
-        </ion-item>
+        <p class="total-proveedor" *ngIf="cilindrosRecojo.length > 0">{{ resumenCliente }}</p>
+        <p class="hint-text" *ngIf="cilindrosRecojo.length === 0">
+          Cuando agregues el primer cilindro aparecerá arriba con sus datos. Agrega todos los que vas a recoger.
+        </p>
 
-        <!-- Almacén de Destino -->
+        <!-- Almacén de Destino (el mismo para todos los cilindros) -->
         <ion-item fill="outline" class="custom-select">
-          <ion-label position="stacked">Almacén al que Regresa *</ion-label>
+          <ion-label position="stacked">Almacén al que Regresan *</ion-label>
           <ion-select [(ngModel)]="almacenDestinoId" name="almacenDestinoId" interface="popover"
             placeholder="Elige el almacén de destino">
             <ion-select-option *ngFor="let alm of listaAlmacenes" [value]="alm.id">
@@ -293,59 +382,22 @@
             </ion-select-option>
           </ion-select>
         </ion-item>
-
-        <!-- Estado en que se Recoge -->
-        <ion-item fill="outline" class="custom-select">
-          <ion-label position="stacked">Estado al Recoger *</ion-label>
-          <ion-select [(ngModel)]="recojo.estado" name="estado" interface="popover">
-            <ion-select-option value="Vacío">Vacío</ion-select-option>
-            <ion-select-option value="Lleno">Lleno</ion-select-option>
-            <ion-select-option value="Devolucion">Devolucion</ion-select-option>
-            <ion-select-option value="Con Fuga / Dañado">Con Fuga / Dañado</ion-select-option>
-            <ion-select-option value="Para Mantenimiento">Para Mantenimiento</ion-select-option>
-          </ion-select>
-        </ion-item>
         <p class="hint-text">
           Los cilindros que están con clientes se prestan vacíos: por eso "Vacío" es la opción por
-          defecto. Cambia esto solo si detectas fuga, daño, o si toca mantenimiento.
+          defecto en cada cilindro. Cámbiala solo si detectas fuga, daño, o si toca mantenimiento.
         </p>
 
-        <!-- Motivo del servicio (se pueden marcar varios en un mismo cilindro) -->
-        <div class="servicios-box">
-          <span class="servicios-titulo">MOTIVO DEL SERVICIO (marca con una X los que correspondan)</span>
-
-          <div class="servicio-fila" *ngFor="let sv of serviciosRecojo">
-            <ion-checkbox [checked]="sv.marcado" labelPlacement="end"
-              (ionChange)="alternarServicio(sv, $event.detail.checked)">{{ sv.nombre }}</ion-checkbox>
-
-            <div class="servicio-extra" *ngIf="sv.marcado">
-              <ion-select *ngIf="sv.clave === 'valvula'" fill="outline" interface="popover"
-                placeholder="Tipo de marca *" [(ngModel)]="sv.marca" [name]="'marca_' + sv.clave">
-                <ion-select-option value="China">China</ion-select-option>
-                <ion-select-option value="Americana">Americana</ion-select-option>
-              </ion-select>
-              <ion-input type="number" inputmode="decimal" min="0" fill="outline" placeholder="Costo (S/)"
-                [(ngModel)]="sv.costo" [name]="'costo_' + sv.clave"></ion-input>
-            </div>
-          </div>
-
-          <p class="servicios-total">
-            Costo total del servicio: <strong>S/ {{ costoTotalServicios() | number:'1.2-2' }}</strong>
-          </p>
-          <p class="hint-text">Si no marcas ninguno, la orden de servicio queda solo como llenado.</p>
-        </div>
-
-        <!-- Observaciones -->
+        <!-- Observaciones (se aplican a todos los cilindros de este recojo) -->
         <ion-item fill="outline" class="custom-select">
           <ion-label position="stacked">Observaciones</ion-label>
-          <ion-textarea placeholder="Detalles adicionales sobre el estado del cilindro o la entrega..."
+          <ion-textarea placeholder="Detalles adicionales sobre el estado de los cilindros o la entrega..."
             [(ngModel)]="recojo.observaciones" name="observaciones" rows="3">
           </ion-textarea>
         </ion-item>
 
         <!-- Vista previa del retorno -->
-        <div class="salida-preview-box ion-margin-top" *ngIf="cilindroEncontrado">
-          <span class="label-salida">ESTE CILINDRO REGRESARÁ A</span>
+        <div class="salida-preview-box ion-margin-top" *ngIf="cilindrosRecojo.length > 0">
+          <span class="label-salida">{{ cilindrosRecojo.length > 1 ? 'ESTOS CILINDROS REGRESARÁN A' : 'ESTE CILINDRO REGRESARÁ A' }}</span>
           <div class="dest-tag">
             <ion-icon name="business-outline"></ion-icon>
             <span><strong>Almacén:</strong> {{ obtenerNombreAlmacenDestino() || 'Selecciona un almacén arriba' }}</span>
@@ -359,11 +411,11 @@
         <!-- Botón de Guardar -->
         <div class="button-group">
           <ion-button expand="block" type="submit" style="--background: #0d9488; --color: #ffffff;"
-            [disabled]="cargando || !hayCilindroValido()">
+            [disabled]="cargando || !hayCilindrosValidos()">
             <ion-spinner *ngIf="cargando" name="crescent"></ion-spinner>
             <span *ngIf="!cargando">
               <ion-icon name="checkmark-done-outline" slot="start"></ion-icon>
-              Registrar Recojo
+              Registrar Recojo{{ cilindrosRecojo.length > 1 ? ' de ' + cilindrosRecojo.length + ' cilindros' : '' }}
             </span>
           </ion-button>
         </div>
@@ -376,33 +428,56 @@
   <ion-modal [isOpen]="modalListaAbierto" (didDismiss)="cerrarModalListaCilindros()">
     <ng-template>
       <ion-header class="ion-no-border">
-        <ion-toolbar style="--background: #0d9488; --color: #ffffff; padding: 0 4px;">
+        <ion-toolbar class="barra-modal" style="--background: #0d9488; --color: #ffffff;">
           <ion-title style="font-weight: 800; font-size: 1.05rem;">
-            Cilindros que salieron (por recoger)
+            {{ modoRecojo === 'proveedor' ? 'Cilindros en proveedores (por recoger)' : 'Cilindros que salieron (por recoger)' }}
           </ion-title>
           <ion-buttons slot="end">
             <ion-button (click)="cerrarModalListaCilindros()" style="--color: #ffffff; font-weight: 700;">
-              Cerrar
+              {{ cilindrosRecojo.length ? 'Listo (' + cilindrosRecojo.length + ')' : 'Cerrar' }}
             </ion-button>
           </ion-buttons>
         </ion-toolbar>
 
         <ion-toolbar style="--background: #0d9488; padding: 0 8px 8px 8px;">
-          <ion-searchbar placeholder="Buscar por serie, cliente o gas..." (ionInput)="filtrarListaCilindros($event)"
+          <ion-searchbar [placeholder]="modoRecojo === 'proveedor' ? 'Buscar por serie, proveedor o gas...' : 'Buscar por serie, cliente o gas...'" (ionInput)="filtrarListaCilindros($event)"
             [debounce]="250"
             style="--background: #ffffff; --border-radius: 10px; --box-shadow: 0 2px 8px rgba(0,0,0,0.08); --placeholder-color: #94a3b8; --icon-color: #0d9488; padding: 0;">
           </ion-searchbar>
         </ion-toolbar>
+
+        <ion-toolbar class="barra-fecha-toolbar">
+          <div class="filtro-fecha">
+            <label class="filtro-fecha-campo" [class.con-fecha]="fechaFiltroLista">
+              <ion-icon name="calendar-outline"></ion-icon>
+              <span class="filtro-fecha-texto">
+                <small>Fecha de salida</small>
+                <input type="date" [value]="fechaFiltroLista" [max]="hoyISO" (change)="alCambiarFechaLista($event)" />
+              </span>
+            </label>
+            <button type="button" class="chip-fecha" [class.activo]="fechaListaEsHoy" (click)="fechaListaRapida(0)">Hoy</button>
+            <button type="button" class="chip-fecha" [class.activo]="fechaListaEsAyer" (click)="fechaListaRapida(1)">Ayer</button>
+            <button type="button" class="chip-fecha chip-limpiar" *ngIf="fechaFiltroLista" (click)="limpiarFechaLista()">
+              <ion-icon name="close-circle-outline"></ion-icon>
+              <span>Todas</span>
+            </button>
+          </div>
+        </ion-toolbar>
       </ion-header>
 
-      <ion-content style="--background: #f8fafc;">
+      <ion-content class="contenido-modal" style="--background: #f8fafc;">
         <div *ngIf="cargandoLista" style="text-align: center; padding: 40px 10px;">
           <ion-spinner name="crescent" style="color: #0d9488; width: 34px; height: 34px;"></ion-spinner>
         </div>
 
         <div style="padding: 12px;" *ngIf="!cargandoLista">
+          <p class="hint-text" style="margin: 0 0 10px;">
+            Toca todos los cilindros que vas a recoger y luego presiona "Listo". Vuelve a tocar uno para quitarlo.
+          </p>
           <ion-list style="background: transparent; padding: 0;">
             <div class="fila-cilindro" *ngFor="let cil of cilindrosEnSalidaFiltrados"
+              [class.fila-seleccionada]="estaEnRecojo(cil)"
+              [ngClass]="cil._grupoN > 1 ? ['fila-grupo', 'grupo-' + cil._grupoColor] : []"
               (click)="seleccionarCilindroDeLista(cil)">
 
               <div class="fila-icono">
@@ -410,6 +485,12 @@
               </div>
 
               <div class="fila-datos">
+                <button type="button" class="etiqueta-grupo" *ngIf="cil._grupoN > 1"
+                  (click)="seleccionarGrupo(cil, $event)">
+                  <ion-icon name="layers-outline"></ion-icon>
+                  <span>Salida de {{ cil._grupoN }} cilindros</span>
+                  <span class="etiqueta-accion">{{ grupoCompleto(cil) ? 'Quitar todos' : 'Seleccionar todos' }}</span>
+                </button>
                 <div class="fila-serie">
                   <span class="serie-texto">{{ cil.numero_serie }}</span>
                   <span class="chip-gas" *ngIf="cil.tipo_gas" [ngClass]="obtenerClaseBadgeGas(cil.tipo_gas)">
@@ -422,11 +503,21 @@
                     <ion-icon name="water-outline"></ion-icon>
                     <span><strong>Capacidad:</strong> {{ capacidadTexto(cil) || 'No registrada' }}</span>
                   </div>
+                  <div class="meta-linea" *ngIf="cil._fechaSalida">
+                    <ion-icon name="calendar-outline"></ion-icon>
+                    <span><strong>Salió:</strong> {{ cil._fechaSalida }}</span>
+                  </div>
                   <div class="meta-linea">
                     <ion-icon name="person-outline"></ion-icon>
-                    <span>{{ cil._clienteNombre || cil.poseedor_actual || 'Cliente no especificado' }}</span>
+                    <span>{{ cil._clienteNombre || cil.poseedor_actual || (modoRecojo === 'proveedor' ? 'Proveedor no especificado' : 'Cliente no especificado') }}</span>
                   </div>
                 </div>
+                <button type="button" class="btn-toda-salida" *ngIf="hayMasDeLaSalida(cil)"
+                  (click)="agregarRestoDeSalida(cil, $event)">
+                  <ion-icon name="layers-outline"></ion-icon>
+                  <span>{{ estaEnRecojo(cil) ? 'Agregar los otros' : 'Toda la salida' }}</span>
+                  <b class="contador-salida">{{ pendientesDeSalida(cil).length }}</b>
+                </button>
               </div>
 
               <div class="fila-acciones">
@@ -436,13 +527,13 @@
                     [name]="cil._medioAlerta === 'CORREO' ? 'mail-outline' : 'logo-whatsapp'"></ion-icon>
                   Recordar
                 </ion-button>
-                <ion-icon name="chevron-forward-outline" class="fila-flecha"></ion-icon>
+                <ion-icon [name]="estaEnRecojo(cil) ? 'checkmark-circle-outline' : 'chevron-forward-outline'" class="fila-flecha"></ion-icon>
               </div>
             </div>
 
             <div *ngIf="cilindrosEnSalidaFiltrados.length === 0"
               style="text-align: center; padding: 40px 10px; color: #94a3b8; font-weight: 600;">
-              No hay cilindros pendientes de recojo: ninguno ha salido
+              {{ fechaFiltroLista ? 'No hay cilindros pendientes que hayan salido el ' + fechaFiltroListaTexto : (modoRecojo === 'proveedor' ? 'No hay cilindros pendientes de recoger en proveedores' : 'No hay cilindros pendientes de recojo: ninguno ha salido') }}
             </div>
           </ion-list>
         </div>
@@ -454,7 +545,7 @@
   <ion-modal [isOpen]="modalHistorialAbierto" (didDismiss)="cerrarModalHistorial()">
     <ng-template>
       <ion-header class="ion-no-border">
-        <ion-toolbar style="--background: #0d9488; --color: #ffffff; padding: 0 4px;">
+        <ion-toolbar class="barra-modal" style="--background: #0d9488; --color: #ffffff;">
           <ion-title style="font-weight: 800; font-size: 1.05rem;">Historial del recojo</ion-title>
           <ion-buttons slot="end">
             <ion-button (click)="cerrarModalHistorial()" style="--color: #ffffff; font-weight: 700;">
@@ -471,7 +562,7 @@
         </ion-toolbar>
       </ion-header>
 
-      <ion-content style="--background: #f8fafc;">
+      <ion-content class="contenido-modal" style="--background: #f8fafc;">
         <div class="historial-contenido">
           <ion-datetime *ngIf="!terminoHistorial" presentation="date" locale="es-PE" color="tertiary"
             class="historial-calendario" [value]="fechaHistorial" [max]="fechaMaxHistorial"
@@ -480,63 +571,33 @@
 
           <p class="historial-fecha">{{ tituloHistorial }}</p>
           <p class="historial-contador" *ngIf="!cargandoHistorial">
-            {{ recojosDelDia.length }} {{ recojosDelDia.length === 1 ? 'recojo' : 'recojos' }}
+            {{ cantidadRecojos }} {{ cantidadRecojos === 1 ? 'recojo' : 'recojos' }}
           </p>
 
           <div *ngIf="cargandoHistorial" style="text-align: center; padding: 30px 10px;">
             <ion-spinner name="crescent" style="color: #0d9488; width: 34px; height: 34px;"></ion-spinner>
           </div>
 
-          <div class="tabla-scroll" *ngIf="!cargandoHistorial && recojosDelDia.length > 0">
-            <table class="tabla-recojos">
-              <thead>
-                <tr>
-                  <th>Fecha</th>
-                  <th>Hora</th>
-                  <th>Serie</th>
-                  <th>Gas</th>
-                  <th>Capacidad</th>
-                  <th>Cliente</th>
-                  <th>Almacén</th>
-                  <th>Estado</th>
-                  <th>Motivo</th>
-                  <th>Anomalías / Obs.</th>
-                  <th>Orden</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr *ngFor="let r of recojosDelDia; trackBy: porId">
-                  <td>{{ r._fecha }}</td>
-                  <td>{{ r._hora }}</td>
-                  <td class="col-serie">{{ r.codigo_qr }}</td>
-                  <td>
-                    <span class="chip-gas" *ngIf="r._tipoGas" [ngClass]="obtenerClaseBadgeGas(r._tipoGas)">{{ r._tipoGas }}</span>
-                    <span *ngIf="!r._tipoGas">-</span>
-                  </td>
-                  <td>{{ r._capacidad || '-' }}</td>
-                  <td class="col-ancha">{{ r.cliente || '-' }}</td>
-                  <td>{{ r._almacen || '-' }}</td>
-                  <td [class.estado-alerta]="estadoConAnomalia(r.estado)">{{ r.estado || '-' }}</td>
-                  <td class="col-ancha">{{ r.motivo || '-' }}</td>
-                  <td class="col-ancha">{{ r.observaciones || '-' }}</td>
-                  <td>
-                    <ion-button *ngIf="!sinOrdenServicio(r)" size="small" fill="clear"
-                      (click)="verOrdenDeRecojo(r, $event)" [disabled]="r._cargandoOrden"
-                      aria-label="Ver orden de servicio">
-                      <ion-icon slot="icon-only" name="document-text-outline"></ion-icon>
-                    </ion-button>
-                    <span *ngIf="sinOrdenServicio(r)">-</span>
-                  </td>
-                  <td>
-                    <ion-button size="small" fill="clear" color="danger" (click)="eliminarRecojo(r, $event)"
-                      [disabled]="r._eliminando" aria-label="Eliminar recojo">
-                      <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
-                    </ion-button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+          <!-- Un recojo por tarjeta (aunque tenga muchos cilindros); al tocarla se ve el detalle -->
+          <div class="rec-lista" *ngIf="!cargandoHistorial && gruposDelDia.length > 0">
+            <div class="rec-card" *ngFor="let g of gruposDelDia" (click)="abrirDetalleRecojo(g)">
+              <div class="rec-card-info">
+                <div class="rec-card-cliente">{{ g.cliente }}</div>
+                <div class="rec-card-meta">{{ g.fecha }} · {{ g.hora }}</div>
+                <div class="rec-card-meta">{{ g.almacen }}</div>
+                <span class="rec-chip">{{ g.cantidad }} {{ g.cantidad === 1 ? 'cilindro' : 'cilindros' }}</span>
+              </div>
+              <div class="rec-card-acciones">
+                <ion-button *ngIf="!g.sinOrden" size="small" fill="clear" (click)="verOrdenDeRecojo(g.primero, $event)"
+                  [disabled]="g.primero._cargandoOrden" aria-label="Ver orden">
+                  <ion-icon slot="icon-only" name="document-text-outline"></ion-icon>
+                </ion-button>
+                <ion-button size="small" fill="clear" color="danger" (click)="eliminarGrupoRecojo(g, $event)"
+                  [disabled]="g._eliminando" aria-label="Eliminar recojo">
+                  <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                </ion-button>
+              </div>
+            </div>
           </div>
 
           <div *ngIf="!cargandoHistorial && recojosDelDia.length === 0"
@@ -548,12 +609,63 @@
     </ng-template>
   </ion-modal>
 
+  <!-- Modal: detalle de un recojo del historial (todos sus cilindros) -->
+  <ion-modal [isOpen]="modalDetalleAbierto" (didDismiss)="cerrarDetalleRecojo()">
+    <ng-template>
+      <ion-header class="ion-no-border">
+        <ion-toolbar class="barra-modal" style="--background: #0d9488; --color: #ffffff;">
+          <ion-title style="font-weight: 800; font-size: 1.05rem;">Detalle del recojo</ion-title>
+          <ion-buttons slot="end">
+            <ion-button (click)="cerrarDetalleRecojo()" style="--color: #ffffff; font-weight: 700;">Cerrar</ion-button>
+          </ion-buttons>
+        </ion-toolbar>
+      </ion-header>
+
+      <ion-content style="--background: #f8fafc;" *ngIf="detalleGrupo">
+        <div class="rec-detalle">
+          <div class="rec-resumen">
+            <div><span>Cliente</span><strong>{{ detalleGrupo.cliente }}</strong></div>
+            <div><span>Fecha</span><strong>{{ detalleGrupo.fecha }}</strong></div>
+            <div><span>Hora</span><strong>{{ detalleGrupo.hora }}</strong></div>
+            <div><span>Almacén</span><strong>{{ detalleGrupo.almacen }}</strong></div>
+            <div><span>Cilindros</span><strong>{{ detalleGrupo.cantidad }}</strong></div>
+          </div>
+
+          <div class="rec-cil" *ngFor="let r of detalleGrupo.miembros">
+            <div class="rec-cil-top">
+              <strong class="rec-cil-serie">{{ r.codigo_qr }}</strong>
+              <span class="chip-gas" *ngIf="r._tipoGas" [ngClass]="obtenerClaseBadgeGas(r._tipoGas)">{{ r._tipoGas }}</span>
+              <span class="rec-cil-cap">{{ r._capacidad || '-' }}</span>
+            </div>
+            <div class="rec-cil-fila"><span>Estado</span>
+              <strong [class.estado-alerta]="estadoConAnomalia(r.estado)">{{ r.estado || '-' }}</strong></div>
+            <div class="rec-cil-fila" *ngIf="r.motivo"><span>Motivo</span><strong>{{ r.motivo }}</strong></div>
+            <div class="rec-cil-fila" *ngIf="r.observaciones"><span>Obs.</span><strong>{{ r.observaciones }}</strong></div>
+          </div>
+        </div>
+      </ion-content>
+
+      <ion-footer *ngIf="detalleGrupo" class="ion-no-border">
+        <div class="rec-pie">
+          <ion-button *ngIf="!detalleGrupo.sinOrden" fill="outline"
+            (click)="verOrdenDeRecojo(detalleGrupo.primero, $event)" [disabled]="detalleGrupo.primero._cargandoOrden">
+            <ion-icon slot="start" name="document-text-outline"></ion-icon>Ver documento
+          </ion-button>
+          <ion-button fill="outline" color="danger"
+            (click)="eliminarGrupoRecojo(detalleGrupo, $event)" [disabled]="detalleGrupo._eliminando">
+            <ion-icon slot="start" name="trash-outline"></ion-icon>Eliminar
+          </ion-button>
+        </div>
+      </ion-footer>
+    </ng-template>
+  </ion-modal>
+
   <!-- Modal: vista previa del PDF de la orden de servicio (con imprimir / descargar) -->
   <ion-modal [isOpen]="modalPdfAbierto" (didDismiss)="cerrarVisorPdf()">
     <ng-template>
       <ion-header class="ion-no-border">
-        <ion-toolbar style="--background: #0d9488; --color: #ffffff; padding: 0 4px;">
-          <ion-title style="font-weight: 800; font-size: 1.05rem;">Orden de servicio</ion-title>
+        <ion-toolbar class="barra-modal" style="--background: #0d9488; --color: #ffffff;">
+          <ion-title style="font-weight: 800; font-size: 1.05rem;">{{ tituloDoc(ordenPdfActual, false) }}</ion-title>
           <ion-buttons slot="end">
             <ion-button (click)="cerrarVisorPdf()" style="--color: #ffffff; font-weight: 700;">
               Cerrar
@@ -564,7 +676,7 @@
 
       <ion-content style="--background: #475569;">
         <iframe id="iframePdfOrden" class="pdf-visor" *ngIf="pdfUrl && pdfInlineSoportado" [src]="pdfUrl"
-          title="Orden de servicio"></iframe>
+          [title]="tituloDoc(ordenPdfActual, false)"></iframe>
 
         <!-- Celular (Android): la orden se ve aquí mismo; "Descargar" guarda el PDF y "Abrir" lo abre en el visor del teléfono -->
         <div class="orden-vista" *ngIf="!pdfInlineSoportado && ordenVista">
@@ -574,31 +686,41 @@
               <span>{{ vistaFecha }}</span>
             </div>
             <div class="ov-ruc">RUC: {{ rucProveedor }}</div>
-            <div class="ov-titulo">ORDEN DE SERVICIO</div>
+            <div class="ov-titulo">{{ tituloDoc(ordenVista) }}</div>
+
+            <div class="ov-datos">
+              <div class="ov-dato" *ngFor="let f of vistaFilas">
+                <span class="ov-et">{{ f.t }}</span>
+                <span class="ov-val">{{ f.v }}</span>
+              </div>
+            </div>
 
             <div class="ov-tabla-scroll">
               <table class="ov-tabla">
                 <thead>
-                  <tr><th>Sucursal</th><th>Cliente</th><th>Nro. Serie</th><th>Motivo del servicio</th><th>Costo</th></tr>
+                  <tr><th>N° de serie</th><th>Gas</th><th>Capac.</th><th>Estado</th><th>{{ ordenVista.sinCosto ? 'Motivo' : 'Motivo del servicio' }}</th><th class="ov-der" *ngIf="!ordenVista.sinCosto">Costo</th></tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <td>{{ ordenVista.sucursal || '-' }}</td>
-                    <td>{{ (ordenVista.cliente || '-') | uppercase }}</td>
-                    <td>{{ ordenVista.serie || '-' }}</td>
-                    <td><div *ngFor="let sv of vistaServicios">{{ sv.nombre }}</div></td>
-                    <td class="ov-der"><div *ngFor="let sv of vistaServicios">{{ sv.costo }}</div></td>
+                  <tr *ngFor="let f of vistaOrdenes">
+                    <td><strong>{{ f.serie }}</strong></td>
+                    <td>{{ f.gas }}</td>
+                    <td>{{ f.capacidad }}</td>
+                    <td>{{ f.estado }}</td>
+                    <td><div *ngFor="let sv of f.servicios">{{ sv.nombre }}</div></td>
+                    <td class="ov-der" *ngIf="!ordenVista.sinCosto"><div *ngFor="let sv of f.servicios">{{ sv.costo }}</div></td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <div class="ov-total">COSTO TOTAL: {{ vistaTotal }}</div>
+            <div class="ov-total" *ngIf="!ordenVista.sinCosto"><span>COSTO TOTAL</span><strong>{{ vistaTotal }}</strong></div>
 
-            <div class="ov-seccion">DESCRIPCIÓN DEL CILINDRO</div>
-            <div class="ov-fila" *ngFor="let f of vistaFilas">
-              <span class="ov-et">{{ f.t }}:</span>
-              <span class="ov-val">{{ f.v }}</span>
-            </div>
+            <ng-container *ngIf="vistaPagoFilas.length">
+              <div class="ov-seccion ov-seccion-sep">PAGO DEL SALDO</div>
+              <div class="ov-fila" *ngFor="let f of vistaPagoFilas">
+                <span class="ov-et">{{ f.t }}:</span>
+                <span class="ov-val">{{ f.v }}</span>
+              </div>
+            </ng-container>
 
             <div class="ov-firmas">
               <div class="ov-firma">
@@ -610,7 +732,7 @@
               <div class="ov-firma">
                 <div class="ov-firma-img"><img *ngIf="ordenVista.firma" [src]="ordenVista.firma" alt="Firma del cliente"></div>
                 <div class="ov-firma-linea"></div>
-                <strong>ENTREGADO POR (CLIENTE)</strong>
+                <strong>ENTREGADO POR ({{ ordenVista.rolEntrega || 'CLIENTE' }})</strong>
                 <small>{{ ordenVista.cliente }}</small>
                 <small *ngIf="ordenVista.clienteDocumento">{{ ordenVista.clienteDocumento }}</small>
               </div>
@@ -620,7 +742,7 @@
       </ion-content>
 
       <ion-footer>
-        <ion-toolbar style="--background: #ffffff; padding: 6px 10px;">
+        <ion-toolbar class="pie-modal" style="--background: #ffffff;">
           <div class="pdf-acciones">
             <ion-button fill="outline" (click)="descargarPdfVisor()">
               <ion-icon slot="start" name="download-outline"></ion-icon>
@@ -645,12 +767,12 @@
     (didDismiss)="alCerrarseModalFirma()">
     <ng-template>
       <ion-header class="ion-no-border">
-        <ion-toolbar style="--background: #0d9488; --color: #ffffff; padding: 0 4px;">
+        <ion-toolbar class="barra-modal" style="--background: #0d9488; --color: #ffffff;">
           <ion-title style="font-weight: 800; font-size: 1.05rem;">{{ ordenPorFirmar?.titulo || 'Firma del cliente' }}</ion-title>
         </ion-toolbar>
       </ion-header>
 
-      <ion-content style="--background: #f8fafc;">
+      <ion-content class="contenido-modal" style="--background: #f8fafc;">
         <div class="firma-contenido" *ngIf="ordenPorFirmar">
           <p class="firma-intro">{{ ordenPorFirmar.intro || 'El cliente confirma el recojo y el servicio firmando en la pantalla.' }}</p>
 
@@ -661,7 +783,7 @@
               <span>{{ sv.nombre }}<span *ngIf="sv.detalle"> ({{ sv.detalle }})</span></span>
               <span>S/ {{ sv.costo | number:'1.2-2' }}</span>
             </div>
-            <div class="firma-total"><strong>Costo total:</strong> S/ {{ ordenPorFirmar.total | number:'1.2-2' }}</div>
+            <div class="firma-total" *ngIf="ordenPorFirmar.servicios?.length"><strong>Costo total:</strong> S/ {{ ordenPorFirmar.total | number:'1.2-2' }}</div>
           </div>
 
           <canvas id="canvasFirma" class="firma-canvas" width="700" height="280" (pointerdown)="iniciarTrazo($event)"
@@ -684,21 +806,76 @@
   <ion-modal class="modal-pago" [isOpen]="modalPagoAbierto" (didDismiss)="cerrarModalPago()">
     <ng-template>
       <div class="pago-caja">
-        <div class="pago-titulo">Cancelar saldo</div>
-        <div class="pago-monto" *ngIf="pagoPendiente">{{ formatoMontoPrestamo(pagoPendiente.moneda, pagoSaldo) }}</div>
-        <div class="pago-pregunta">¿Cómo pagó el cliente?</div>
+        <div class="pago-cabecera">
+          <div class="pago-icono"><ion-icon name="cash-outline"></ion-icon></div>
+          <div class="pago-titulo">Cancelar saldo</div>
+          <div class="pago-monto" *ngIf="pagoPendiente">{{ formatoMontoPrestamo(pagoPendiente.moneda, pagoMontoAnimado) }}</div>
+        </div>
+        <div class="pago-cuerpo">
+          <div class="pago-pregunta">¿Cómo pagó el cliente?</div>
 
-        <button type="button" class="pago-opcion pago-efectivo" (click)="elegirMedioPago('Efectivo')">
-          <ion-icon name="cash-outline"></ion-icon><span>Efectivo</span>
-        </button>
-        <button type="button" class="pago-opcion pago-transferencia" (click)="elegirMedioPago('Transferencia')">
-          <ion-icon name="swap-horizontal-outline"></ion-icon><span>Transferencia</span>
-        </button>
-        <button type="button" class="pago-opcion pago-yape" (click)="elegirMedioPago('Yape / Plin')">
-          <ion-icon name="phone-portrait-outline"></ion-icon><span>Yape / Plin</span>
-        </button>
+          <button type="button" class="pago-opcion pago-efectivo" (click)="elegirMedioPago('Efectivo')">
+            <span class="pago-circulo"><ion-icon name="cash-outline"></ion-icon></span><span>Efectivo</span>
+          </button>
+          <button type="button" class="pago-opcion pago-transferencia" (click)="elegirMedioPago('Transferencia')">
+            <span class="pago-circulo"><ion-icon name="swap-horizontal-outline"></ion-icon></span><span>Transferencia</span>
+          </button>
+          <div class="pago-doble">
+            <button type="button" class="pago-opcion pago-yape" (click)="elegirMedioPago('Yape')">
+              <span class="pago-circulo"><ion-icon name="phone-portrait-outline"></ion-icon></span><span>Yape</span>
+            </button>
+            <button type="button" class="pago-opcion pago-plin" (click)="elegirMedioPago('Plin')">
+              <span class="pago-circulo"><ion-icon name="phone-portrait-outline"></ion-icon></span><span>Plin</span>
+            </button>
+          </div>
 
-        <button type="button" class="pago-volver" (click)="cerrarModalPago()">Volver</button>
+          <button type="button" class="pago-volver" (click)="cerrarModalPago()">Volver</button>
+        </div>
+      </div>
+    </ng-template>
+  </ion-modal>
+
+  <!-- Comprobante del pago del saldo -->
+  <ion-modal class="modal-comprobante" [isOpen]="modalComprobanteAbierto" (didDismiss)="cerrarComprobantePago()">
+    <ng-template>
+      <div class="comp-caja" *ngIf="comprobantePago as cp">
+        <div class="comp-confeti">
+          <span *ngFor="let k of confeti" [style.left.%]="k.izq" [style.background]="k.color"
+            [style.animation-delay.s]="k.retraso" [style.animation-duration.s]="k.duracion"></span>
+        </div>
+
+        <div class="comp-check">
+          <svg viewBox="0 0 52 52">
+            <circle class="comp-check-circulo" cx="26" cy="26" r="23" fill="none"></circle>
+            <path class="comp-check-marca" fill="none" d="M14 27 l8 8 l16 -17"></path>
+          </svg>
+        </div>
+        <div class="comp-titulo">¡Saldo cancelado!</div>
+        <div class="comp-sub">Comprobante N° {{ cp.numero }}</div>
+
+        <div class="comp-hoja">
+          <div class="comp-linea"><span>Fecha</span><strong>{{ cp.fechaTexto }}</strong></div>
+          <div class="comp-linea"><span>Cliente</span><strong>{{ cp.cliente | uppercase }}</strong></div>
+          <div class="comp-linea"><span>{{ cp.series.length > 1 ? 'Cilindros' : 'Cilindro' }}</span><strong>{{ cp.series.join(', ') }}</strong></div>
+          <div class="comp-linea"><span>Medio de pago</span><strong>{{ cp.medio }}</strong></div>
+          <div class="comp-separador"></div>
+          <div class="comp-linea"><span>Monto total</span><strong>{{ formatoMontoPrestamo(cp.moneda, cp.total) }}</strong></div>
+          <div class="comp-linea"><span>Dejó a cuenta</span><strong>{{ formatoMontoPrestamo(cp.moneda, cp.aCuentaAntes) }}</strong></div>
+          <div class="comp-linea comp-pagado"><span>Pagó ahora</span><strong>{{ formatoMontoPrestamo(cp.moneda, cp.saldoPagado) }}</strong></div>
+          <div class="comp-linea"><span>Resta por pagar</span><strong>{{ formatoMontoPrestamo(cp.moneda, 0) }}</strong></div>
+        </div>
+
+        <div class="comp-acciones">
+          <ion-button fill="outline" (click)="descargarComprobantePago()">
+            <ion-icon slot="start" name="download-outline"></ion-icon>
+            Descargar
+          </ion-button>
+          <ion-button fill="outline" (click)="abrirComprobantePago()">
+            <ion-icon slot="start" name="open-outline"></ion-icon>
+            Abrir
+          </ion-button>
+        </div>
+        <ion-button expand="block" class="comp-listo" (click)="cerrarComprobantePago()">Listo</ion-button>
       </div>
     </ng-template>
   </ion-modal>

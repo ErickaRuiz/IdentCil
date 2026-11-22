@@ -7,15 +7,27 @@ $gris: #64748b;
 $linea: #e5eaf0;
 $sombra: 0 6px 18px rgba(15, 40, 30, 0.07);
 
+// Zonas seguras del celular (barra de estado arriba, botones de Android abajo)
+$safe-top: max(env(safe-area-inset-top, 0px), var(--ion-safe-area-top, 0px), var(--safe-area-inset-top, 0px));
+$safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--ion-safe-area-bottom, 0px), var(--safe-area-inset-bottom, 0px), var(--tope-abajo, 0px));
+
 // ---------- Barra superior y fondo ----------
 .barra {
   --background: linear-gradient(135deg, #{$verde-oscuro} 0%, #{$verde} 100%);
   --color: #ffffff;
-  padding: 0 4px;
+  --padding-top: #{$safe-top};
+  --padding-start: 4px;
+  --padding-end: 4px;
 }
 
+:host {
+  background: #f1f5f4;
+}
+
+// El contenido termina justo donde empieza la barra de navegación del celular
 .pagina {
   --background: #f1f5f4;
+  bottom: #{$safe-bottom};
 }
 
 .hero {
@@ -40,8 +52,9 @@ $sombra: 0 6px 18px rgba(15, 40, 30, 0.07);
     ion-icon { font-size: 1.8rem; }
   }
 
-  h2 { margin: 0; font-size: 1.15rem; font-weight: 800; letter-spacing: 0.2px; }
-  p { margin: 2px 0 0; font-size: 0.78rem; opacity: 0.85; }
+  .hero-texto { flex: 1; min-width: 0; }
+  h2 { margin: 0; font-size: 1.15rem; font-weight: 800; letter-spacing: 0.2px; line-height: 1.2; }
+  p { margin: 3px 0 0; font-size: 0.78rem; opacity: 0.85; line-height: 1.3; }
 }
 
 .contenido {
@@ -153,7 +166,8 @@ textarea {
   font-size: 0.8rem;
   font-weight: 700;
 
-  .ruta-nodo { color: $texto; text-align: center; }
+  flex-wrap: wrap;
+  .ruta-nodo { color: $texto; text-align: center; min-width: 0; overflow-wrap: anywhere; }
   .ruta-nodo.destino { color: $verde; }
   ion-icon { color: $verde; font-size: 1.2rem; flex-shrink: 0; }
 }
@@ -290,10 +304,11 @@ textarea {
 
   .fila-info {
     flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    strong { font-size: 0.95rem; color: $texto; }
-    span { font-size: 0.72rem; color: $gris; }
+    strong { font-size: 0.95rem; color: $texto; overflow-wrap: anywhere; }
+    span { font-size: 0.72rem; color: $gris; overflow-wrap: anywhere; }
   }
 
   ion-spinner { width: 20px; height: 20px; color: $verde; }
@@ -387,10 +402,12 @@ textarea {
   border-left: 5px solid $verde;
 
   .item-info {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    strong { font-size: 0.95rem; color: $texto; }
-    span { font-size: 0.72rem; color: $gris; }
+    strong { font-size: 0.95rem; color: $texto; overflow-wrap: anywhere; }
+    span { font-size: 0.72rem; color: $gris; overflow-wrap: anywhere; }
   }
 
   .btn-quitar {
@@ -512,6 +529,7 @@ textarea {
   gap: 4px;
   margin-right: 8px;
   padding: 6px 13px;
+  white-space: nowrap;
   border: 1.5px solid rgba(255, 255, 255, 0.7);
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.12);
@@ -525,7 +543,7 @@ textarea {
 .card.hist {
   .hist-top {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.75rem;
   }
 
@@ -550,11 +568,14 @@ textarea {
     gap: 2px;
 
     strong { font-size: 0.95rem; color: $texto; }
-    .hist-ruta { font-size: 0.83rem; font-weight: 700; color: $morado; }
+    .hist-ruta { font-size: 0.83rem; font-weight: 700; color: $morado; line-height: 1.25; overflow-wrap: anywhere; }
     .hist-meta { font-size: 0.74rem; color: $gris; }
   }
 
   .hist-cant {
+    flex-shrink: 0;
+    min-width: 56px;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -609,7 +630,7 @@ textarea {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 12px;
+    padding: calc(12px + #{$safe-top}) 12px 12px;
     background: linear-gradient(135deg, $verde-oscuro 0%, $verde 100%);
     color: #fff;
     font-size: 0.9rem;
@@ -634,7 +655,7 @@ textarea {
     flex: 1;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 10px;
+    padding: 10px 10px calc(10px + #{$safe-bottom});
   }
 
   .vista-pdf-pagina {
@@ -706,7 +727,7 @@ textarea {
 
 // ---------- Firma digital en pantalla ----------
 .firma-contenido {
-  padding: 14px;
+  padding: 14px 14px calc(14px + #{$safe-bottom});
 
   .firma-pasos {
     display: flex;

@@ -69,11 +69,11 @@
       </div>
 
       <div class="acciones-principales">
-        <ion-button class="btn-imprimir" (click)="imprimirCilindro()">
+        <ion-button class="btn-imprimir" (click)="abrirVistaPrevia('cilindro', 'imprimir')">
           <ion-icon name="print-outline" slot="start"></ion-icon>
           IMPRIMIR REPORTE
         </ion-button>
-        <ion-button fill="outline" class="btn-pdf" (click)="descargarCilindroPdf()">
+        <ion-button fill="outline" class="btn-pdf" (click)="abrirVistaPrevia('cilindro', 'pdf')">
           <ion-icon name="download-outline" slot="start"></ion-icon>
           PDF
         </ion-button>
@@ -221,15 +221,15 @@
 
     <!-- Botones -->
     <div class="acciones-reporte">
-      <ion-button class="btn-pdf-lleno" (click)="descargarPdf()" [disabled]="tabla.filas.length === 0">
+      <ion-button class="btn-pdf-lleno" (click)="abrirVistaPrevia('tabla', 'pdf')" [disabled]="tabla.filas.length === 0">
         <ion-icon name="download-outline" slot="start"></ion-icon>
         PDF
       </ion-button>
-      <ion-button fill="outline" class="btn-pdf" (click)="imprimirReporte()" [disabled]="tabla.filas.length === 0">
+      <ion-button fill="outline" class="btn-pdf" (click)="abrirVistaPrevia('tabla', 'imprimir')" [disabled]="tabla.filas.length === 0">
         <ion-icon name="print-outline" slot="start"></ion-icon>
         IMPRIMIR
       </ion-button>
-      <ion-button fill="outline" class="btn-pdf" (click)="descargarExcel()" [disabled]="tabla.filas.length === 0">
+      <ion-button fill="outline" class="btn-pdf" (click)="abrirVistaPrevia('tabla', 'excel')" [disabled]="tabla.filas.length === 0">
         <ion-icon name="document-text-outline" slot="start"></ion-icon>
         EXCEL
       </ion-button>
@@ -241,9 +241,16 @@
     <div class="fila-card" *ngFor="let f of tabla.filas.slice(0, 50); let i = index" [class.alerta]="tabla.alertas[i]">
       <div class="fila-titulo">{{ f[tabla.idxTitulo] }}</div>
       <div class="fila-datos">
-        <div class="fd" *ngFor="let c of columnasSecundarias(tabla)">
+        <div class="fd" *ngFor="let c of columnasSecundarias(tabla)" [class.barras]="c.i === tabla.idxBarras">
           <span class="label">{{ c.t }}</span>
-          <span class="valor">{{ f[c.i] }}</span>
+          <ng-container *ngIf="c.i === tabla.idxBarras; else textoNormal">
+            <ng-container *ngIf="codigoBarrasDe(f[c.i]) as img; else sinBarras">
+              <img class="codbar" [src]="img" [alt]="'Código de barras ' + f[c.i]" />
+              <span class="codbar-txt">{{ f[c.i] }}</span>
+            </ng-container>
+            <ng-template #sinBarras><span class="valor">-</span></ng-template>
+          </ng-container>
+          <ng-template #textoNormal><span class="valor">{{ f[c.i] }}</span></ng-template>
         </div>
       </div>
     </div>
@@ -252,5 +259,124 @@
       Se muestran 50 de {{ tabla.filas.length }}. El PDF y el Excel llevan todos.
     </p>
   </section>
+
+  <!-- ================= VISTA PREVIA (antes de descargar / imprimir / Excel) ================= -->
+  <ion-modal [isOpen]="vpAbierta" (didDismiss)="cerrarVistaPrevia()">
+    <ng-template>
+      <ion-header class="ion-no-border">
+        <ion-toolbar class="barra-modal">
+          <ion-title class="vp-barra-titulo">{{ vpTitulo }}</ion-title>
+          <ion-buttons slot="end">
+            <ion-button (click)="cerrarVistaPrevia()" class="vp-cerrar">Cerrar</ion-button>
+          </ion-buttons>
+        </ion-toolbar>
+      </ion-header>
+
+      <ion-content class="contenido-modal vp-contenido">
+        <div class="vp-hoja" *ngIf="vp as v" [class.vp-excel]="v.modo === 'excel'">
+          <div class="vp-titulo">{{ v.titulo }}</div>
+          <div class="vp-subtitulo" *ngIf="v.subtitulo">{{ v.subtitulo }}</div>
+
+          <div class="vp-situacion" *ngIf="v.situacion">{{ v.situacion }}</div>
+
+          <!-- Resumen por viñetas (solo si el reporte no trae resumen estructurado) -->
+          <ul class="vp-resumen" *ngIf="!v.vista && v.resumen.length > 0">
+            <li *ngFor="let r of v.resumen">{{ r }}</li>
+          </ul>
+
+          <!-- Resumen ordenado: totales + gases + detalle por cliente -->
+          <div class="resumen vp-vista" *ngIf="v.vista && v.modo !== 'excel'">
+            <div class="kpis">
+              <div class="kpi" *ngFor="let k of v.vista.kpis" [ngClass]="k.tono ? 'kpi-' + k.tono : ''">
+                <strong>{{ k.n }}</strong>
+                <span>{{ k.t }}</span>
+              </div>
+            </div>
+
+            <div class="chips" *ngIf="v.vista.gases.length > 0">
+              <span class="chip" *ngFor="let g of v.vista.gases"><b>{{ g.n }}</b> {{ g.k }}</span>
+            </div>
+
+            <details class="detalle" *ngIf="v.vista.detalle && v.vista.detalle.length > 0">
+              <summary>{{ v.vista.detalleTitulo }} ({{ v.vista.detalle.length }})</summary>
+              <div class="det-lista">
+                <div class="det-fila" *ngFor="let d of v.vista.detalle">
+                  <div class="det-nombre">
+                    <span>{{ d.k }}</span>
+                    <small *ngIf="d.sub">{{ d.sub }}</small>
+                  </div>
+                  <b>{{ d.n }}</b>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <div class="vp-carac" *ngIf="v.carac.length > 0">
+            <div class="vp-fila" *ngFor="let k of v.carac">
+              <span class="vp-et">{{ k.t }}:</span>
+              <span class="vp-val">{{ k.v }}</span>
+            </div>
+          </div>
+
+          <div class="vp-subhead" *ngIf="v.origen === 'cilindro'">Historial de movimientos ({{ v.total }})</div>
+          <div class="vp-subhead" *ngIf="vpTarjetas && v.filas.length > 0">Detalle ({{ v.total }})</div>
+
+          <div class="vp-vacio" *ngIf="v.filas.length === 0">
+            {{ v.origen === 'cilindro' ? 'Este cilindro todavía no tiene ingresos, salidas ni recojos.' : 'No hay registros con estos filtros.' }}
+          </div>
+
+          <!-- Tarjetas (celular) -->
+          <div class="vp-cards" *ngIf="vpTarjetas && v.filas.length > 0">
+            <div class="fila-card" *ngFor="let f of v.filas; let i = index" [class.alerta]="v.alertas[i]">
+              <div class="fila-titulo">{{ f[v.idxTitulo] }}</div>
+              <div class="fila-datos">
+                <div class="fd" *ngFor="let c of vpColumnas()" [class.full]="esLargo(f[c.i])" [class.barras]="c.i === v.idxBarras">
+                  <span class="label">{{ c.t }}</span>
+                  <ng-container *ngIf="c.i === v.idxBarras; else textoNormalVp">
+                    <ng-container *ngIf="codigoBarrasDe(f[c.i]) as img; else sinBarrasVp">
+                      <img class="codbar" [src]="img" [alt]="'Código de barras ' + f[c.i]" />
+                      <span class="codbar-txt">{{ f[c.i] }}</span>
+                    </ng-container>
+                    <ng-template #sinBarrasVp><span class="valor">-</span></ng-template>
+                  </ng-container>
+                  <ng-template #textoNormalVp><span class="valor">{{ f[c.i] }}</span></ng-template>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tabla (Excel y reporte de un cilindro) -->
+          <div class="vp-tabla-scroll" *ngIf="!vpTarjetas && v.filas.length > 0">
+            <table class="vp-tabla">
+              <thead>
+                <tr><th *ngFor="let t of v.cols">{{ t }}</th></tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let f of v.filas; let i = index" [class.vp-alerta]="v.alertas[i]">
+                  <td *ngFor="let x of f">{{ x }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p class="vp-mas" *ngIf="v.total > v.filas.length">
+            Aquí se muestran {{ v.filas.length }} de {{ v.total }}. El archivo lleva todos.
+          </p>
+        </div>
+      </ion-content>
+
+      <ion-footer>
+        <ion-toolbar class="pie-modal">
+          <div class="vp-acciones">
+            <ion-button fill="outline" class="vp-btn-volver" (click)="cerrarVistaPrevia()">Volver</ion-button>
+            <ion-button class="vp-btn-ok" (click)="confirmarVistaPrevia()">
+              <ion-icon slot="start" [name]="vp?.modo === 'imprimir' ? 'print-outline' : (vp?.modo === 'excel' ? 'document-text-outline' : 'download-outline')"></ion-icon>
+              {{ vpTextoAccion }}
+            </ion-button>
+          </div>
+        </ion-toolbar>
+      </ion-footer>
+    </ng-template>
+  </ion-modal>
 
 </ion-content>

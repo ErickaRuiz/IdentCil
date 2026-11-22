@@ -20,13 +20,23 @@ ion-content {
   .brand-title {
     color: #0f172a;
     font-weight: 800;
-    font-size: 1.1rem;
-    letter-spacing: 0.5px;
+    font-size: 0.98rem;
+    letter-spacing: 0.2px;
+    padding-inline: 4px;
   }
+
+  /* Botón "Cerrar" de los modales más compacto para que el título no se corte */
+  ion-buttons ion-button { font-size: 0.85rem; --padding-start: 6px; --padding-end: 6px; }
+}
+
+/* La barra de estado de Android (hora, batería) no debe tapar el encabezado */
+ion-header ion-toolbar.custom-toolbar:first-of-type {
+  padding-top: calc(var(--ion-safe-area-top, 0px) + 4px);
 }
 
 /* Buscador */
 ion-searchbar {
+  --placeholder-font-size: 0.85rem;
   --background: #f1f5f9;
   --border-radius: 10px;
   --placeholder-color: #94a3b8;
@@ -715,4 +725,65 @@ ion-searchbar {
   font-size: 12px;
   font-weight: 700;
   color: #475569;
+}
+
+/* ===== Comprobante: se adapta al celular (sin tabla que se salga de la pantalla) ===== */
+.comprobante {
+  margin: 12px;
+  padding: 14px;
+
+  .comp-head {
+    flex-wrap: wrap;
+    gap: 10px;
+    .comp-logo { height: 40px; max-width: 96px; }
+    .comp-empresa {
+      flex: 1; min-width: 150px;
+      strong { font-size: 0.88rem; line-height: 1.2; }
+      span { font-size: 0.72rem; }
+    }
+  }
+
+  .comp-meta {
+    div { align-items: flex-start; }
+    span { flex-shrink: 0; align-self: flex-start; padding-top: 2px; }
+    strong { min-width: 0; word-break: break-word; font-size: 0.85rem; }
+  }
+
+  .comp-items {
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .comp-items-cab {
+    background: #e6f7ef; color: #166534; padding: 8px 12px;
+    font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px;
+  }
+  .comp-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px; border-bottom: 1px solid #f1f5f9;
+  }
+  .comp-item-n {
+    flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%;
+    background: #f0fdf4; color: #00A859; font-size: 0.75rem; font-weight: 800;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .comp-item-info {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+    strong { font-size: 0.92rem; color: #0f172a; word-break: break-word; }
+    small { font-size: 0.74rem; color: #64748b; }
+  }
+  .comp-item-precio { flex-shrink: 0; font-size: 0.85rem; font-weight: 800; color: #0f172a; white-space: nowrap; }
+  .comp-items-total {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 10px 12px; border-top: 2px solid #cbd5e1;
+    span { font-size: 0.78rem; font-weight: 800; color: #0f172a; }
+    strong { font-size: 1rem; font-weight: 800; color: #00A859; white-space: nowrap; }
+  }
+}
+
+/* Botones Imprimir / Descargar del comprobante: caben en una fila y no se amontonan */
+ion-modal .barra-venta {
+  gap: 10px;
+  .btn-vender { padding: 12px 10px; font-size: 0.9rem; white-space: nowrap; min-width: 0; }
+  .btn-imprimir { margin-right: 0; }
 }

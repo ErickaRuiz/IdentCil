@@ -8,6 +8,8 @@ ion-content {
   --background: #ffffff;
   --border-color: transparent;
   padding: 4px 12px;
+  // Deja libre el espacio de la barra de estado de Android (reloj, wifi, batería)
+  padding-top: calc(4px + max(var(--ion-safe-area-top, 0px), env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)));
 
   .btn-back {
     --color: #00A859;
@@ -661,4 +663,261 @@ ion-searchbar {
   font-size: 0.75rem;
   color: #94a3b8;
   margin: 8px 0 0;
+}
+
+/* ===== Respeto de las barras de Android (estado arriba, navegación abajo) ===== */
+.main-content {
+  --padding-bottom: max(var(--ion-safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+}
+
+.barra-modal {
+  --background: #ffffff;
+  --border-color: transparent;
+  padding-left: 4px;
+  padding-right: 4px;
+  padding-top: max(var(--ion-safe-area-top, 0px), env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+}
+
+.pie-modal {
+  --background: #ffffff;
+  padding: 6px 10px;
+  padding-bottom: calc(6px + max(var(--ion-safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)));
+}
+
+.contenido-modal {
+  --padding-bottom: 8px;
+}
+
+/* ===== Vista previa del reporte ===== */
+.vp-barra-titulo {
+  font-weight: 800;
+  font-size: 1.05rem;
+  color: #0f172a;
+}
+
+.vp-cerrar {
+  --color: #00A859;
+  font-weight: 700;
+}
+
+.vp-contenido {
+  --background: #475569;
+}
+
+.vp-hoja {
+  margin: 12px;
+  padding: 16px 14px 18px;
+  background: #ffffff;
+  border-radius: 10px;
+  color: #0f172a;
+  font-size: 0.82rem;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+
+.vp-titulo {
+  padding-bottom: 6px;
+  border-bottom: 2px solid #00A859;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.vp-subtitulo {
+  margin-top: 6px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #00A859;
+}
+
+.vp-situacion {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  font-weight: 700;
+}
+
+.vp-resumen {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-weight: 700;
+
+  li { margin-bottom: 2px; }
+}
+
+.vp-carac {
+  margin-top: 10px;
+}
+
+.vp-fila {
+  display: flex;
+  gap: 8px;
+  padding: 2px 0;
+
+  .vp-et {
+    flex: 0 0 45%;
+    font-weight: 700;
+  }
+
+  .vp-val {
+    flex: 1;
+    word-break: break-word;
+  }
+}
+
+.vp-subhead {
+  margin: 14px 0 6px;
+  font-weight: 800;
+  color: #00A859;
+}
+
+.vp-vacio {
+  margin-top: 12px;
+  padding: 14px;
+  text-align: center;
+  color: #64748b;
+}
+
+.vp-tabla-scroll {
+  margin-top: 12px;
+  overflow-x: auto;
+}
+
+.vp-tabla {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.72rem;
+
+  th, td {
+    border: 1px solid #94a3b8;
+    padding: 5px 6px;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  th {
+    background: #dcfce7;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  tr.vp-alerta td {
+    background: #fee2e2;
+    color: #991b1b;
+  }
+}
+
+/* Vista de Excel: cuadrícula y encabezado gris, como una hoja de cálculo */
+.vp-excel .vp-tabla {
+  th {
+    background: #e2e8f0;
+    text-align: center;
+  }
+
+  td { white-space: nowrap; }
+}
+
+.vp-mas {
+  margin: 10px 0 0;
+  font-size: 0.72rem;
+  color: #64748b;
+  text-align: center;
+}
+
+.vp-acciones {
+  display: flex;
+  gap: 10px;
+
+  ion-button {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    --border-radius: 10px;
+    --padding-start: 6px;
+    --padding-end: 6px;
+    font-size: clamp(0.7rem, 3.1vw, 0.9rem);
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  .vp-btn-volver {
+    --color: #475569;
+    --border-color: #94a3b8;
+    flex: 0 0 30%;
+  }
+
+  .vp-btn-ok {
+    --background: #00A859;
+    --background-activated: #008f4c;
+    --color: #ffffff;
+  }
+}
+
+/* ===== Vista previa: resumen y tarjetas ===== */
+.vp-vista {
+  margin-top: 12px;
+  margin-bottom: 0;
+
+  .det-lista { max-height: 260px; }
+}
+
+.vp-cards {
+  margin-top: 8px;
+
+  .fila-card {
+    margin-bottom: 8px;
+    padding: 9px 11px;
+    background: #f8fafc;
+    box-shadow: none;
+
+    &.alerta { background: #fff5f5; }
+
+    .fila-titulo {
+      margin-bottom: 6px;
+      font-size: 0.9rem;
+    }
+
+    .fila-datos .fd {
+      &.full { grid-column: 1 / -1; }
+
+      .label {
+        font-size: 0.62rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+        color: #64748b;
+      }
+
+      .valor {
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: #0f172a;
+      }
+    }
+  }
+}
+
+.vp-subhead { font-size: 0.85rem; }
+
+/* ===== Código de barras de cada cilindro (según su número de serie) ===== */
+.fd.barras { grid-column: 1 / -1; }
+
+.codbar {
+  display: block;
+  width: 100%;
+  height: 46px;
+  object-fit: fill;
+  margin-top: 4px;
+  padding: 0 2px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+}
+
+.codbar-txt {
+  margin-top: 2px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-align: center;
+  color: #475569;
 }
