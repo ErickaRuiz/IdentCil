@@ -53,6 +53,8 @@ interface Mov {
   traslado: boolean;
   detalle: string;
   usuario: string;     // quién hizo el movimiento ('' si no quedó registrado)
+  estadoIngreso?: string;   // solo ingresos: estado con el que se ingresó (LLENO, VACIO, P.H.…)
+  proveedor?: boolean;      // solo salidas: el cilindro se envió a un proveedor (no a un cliente)
 }
 
 interface Situacion {
@@ -351,7 +353,8 @@ export class ReportesPage {
           almacen: nomAlm(r.almacen_id),
           traslado: false,
           detalle: r.observacion || '',
-          usuario: this.usuarioDe(r, it)
+          usuario: this.usuarioDe(r, it),
+          estadoIngreso: String(r.estado ?? '').trim()
         });
       });
     });
@@ -363,16 +366,19 @@ export class ReportesPage {
       const destino = nomAlm(r.almacen_destino_id);
       const traslado = !cliente && !!destino;
       this.lote(r.cilindros_egresados).forEach((it: any) => {
+        // Envío a proveedor: el cilindro lo tiene el proveedor, no un cliente (no es asignación)
+        const dePro = it?.destino_tipo === 'PROVEEDOR';
         movs.push({
           tipo: 'SALIDA',
           serie: String(it?.numero_serie ?? '').trim(),
           gas: it?.tipo_gas || '',
           capacidad: it?.capacidad || '',
           fecha: f,
-          cliente,
-          ruc: docCli(r.cliente_id),
-          almacen: traslado ? destino : nomAlm(r.almacen_id),
-          traslado,
+          cliente: dePro ? String(it?.destino_nombre || it?.destino || 'Proveedor') : cliente,
+          ruc: dePro ? String(it?.destino_documento || '') : docCli(r.cliente_id),
+          almacen: !dePro && traslado ? destino : nomAlm(r.almacen_id),
+          traslado: !dePro && traslado,
+          proveedor: dePro,
           detalle: r.observacion || '',
           usuario: this.usuarioDe(r, it)
         });
@@ -630,8 +636,28 @@ export class ReportesPage {
     return String(c?.codigo_producto ?? c?.codigo ?? '-');
   }
 
+  /** Texto legible del estado guardado en el ingreso (mismos nombres que la búsqueda rápida del inicio). */
+  private estadoDeIngreso(valor: string): string {
+    const v = String(valor || '').trim().toUpperCase();
+    const nombres: { [k: string]: string } = {
+      'LLENO': 'LLENO',
+      'VACIO': 'VACÍO',
+      'P.H.': 'PRUEBA HIDROSTÁTICA (P.H.)',
+      'CAMBIO_VALVULA': 'CAMBIO DE VÁLVULA',
+      'DEVOLUCION': 'DEVOLUCIÓN'
+    };
+    return nombres[v] || v.replace(/_/g, ' ');
+  }
+
   /** Estado del cilindro: vacío, lleno u otro (ajustar el nombre de la columna si en tu tabla es otro). */
   private estadoDe(c: any): string {
+    // Igual que la búsqueda rápida del inicio: manda el estado del último ingreso de esa serie
+    const movsSerie = this.movsPorSerie.get(this.clave(c?.numero_serie)) || [];
+    for (let i = movsSerie.length - 1; i >= 0; i--) {
+      const m = movsSerie[i];
+      if (m.tipo === 'INGRESO' && m.estadoIngreso) return this.estadoDeIngreso(m.estadoIngreso);
+    }
+
     const estado = String(c?.estado_cilindro ?? c?.estado ?? '-').toUpperCase();
     return c?.condicion_cilindro ? `${estado} · ${String(c.condicion_cilindro).toUpperCase()}` : estado;
   }
@@ -641,7 +667,7 @@ export class ReportesPage {
     const ahora = Date.now();
     const items = this.cilindros
       .map(c => ({ c, s: this.situacion(c.numero_serie) }))
-      .filter(x => x.s.estado === 'FUERA' && !!x.s.mov)
+      .filter(x => x.s.estado === 'FUERA' && !!x.s.mov && !(x.s.mov as Mov).proveedor)   // los que están en un proveedor no son asignación
       .map(x => {
         const m = x.s.mov as Mov;
         return {

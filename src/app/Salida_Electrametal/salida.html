@@ -62,7 +62,7 @@
         <!-- Condición del despacho según de quién es el cilindro (solo cuando el destino es un cliente) -->
         <div *ngIf="tipoDespachoActual === 'ASIGNACION'"
           style="display: inline-block; margin-top: 8px; background: #ffe4e8; color: #be123c; font-weight: 800; font-size: 0.72rem; padding: 4px 10px; border-radius: 999px;">
-          ASIGNACIÓN · cilindro de ELECTRAMETAL (solo se asigna lleno)
+          ASIGNACIÓN · {{ entreClientesActual ? 'de un cliente a otro cliente' : 'cilindro de ELECTRAMETAL' }} (solo se asigna lleno)
         </div>
         <div *ngIf="tipoDespachoActual === 'DEVOLUCION'"
           style="display: inline-block; margin-top: 8px; background: #dbeafe; color: #1d4ed8; font-weight: 800; font-size: 0.72rem; padding: 4px 10px; border-radius: 999px;">
@@ -345,7 +345,7 @@
 
 
       <!-- Botón de Guardar Despacho -->
-      <ion-button color="danger" expand="block" class="btn-guardar-rojo ion-margin-top" (click)="guardarSalida()" [disabled]="cargando">
+      <ion-button color="danger" expand="block" class="btn-guardar-rojo ion-margin-top" (click)="guardarSalida()" [disabled]="cargando || !destinoSeleccionadoId">
         <ion-spinner *ngIf="cargando" name="crescent"></ion-spinner>
         <span *ngIf="!cargando">
           <ion-icon name="exit-outline" slot="start"></ion-icon>

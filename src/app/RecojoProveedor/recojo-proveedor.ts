@@ -1,4 +1,4 @@
-import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, OnInit, CUSTOM_ELEMENTS_SCHEMA, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -11,7 +11,7 @@ import {
   checkmark, checkmarkCircle, searchOutline, qrCodeOutline, addCircleOutline,
   trashOutline, carOutline, navigateOutline, locationOutline, warningOutline,
   flagOutline, playOutline, checkmarkDoneCircleOutline, addOutline, arrowBackOutline, documentTextOutline,
-  closeOutline, downloadOutline, shareSocialOutline
+  closeOutline, downloadOutline, shareSocialOutline, createOutline, listOutline
 } from 'ionicons/icons';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 // Ajusta esta ruta si tu environment está en otro lugar
@@ -115,6 +115,25 @@ const ETIQUETAS_ESTADO: Record<string, string> = {
       text-align: center; font-size: 11px;
     }
 
+    .btn-en-proveedor { margin: 8px 0 0; --border-radius: 10px; font-weight: 700; }
+    .panel-proveedor {
+      margin-top: 8px; border: 1px solid #cbd5e1; border-radius: 12px; background: #f8fafc; overflow: hidden;
+    }
+    .panel-proveedor .pp-cab {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 8px 12px; background: #eef2f7; font-size: 12px; font-weight: 800;
+    }
+    .panel-proveedor .pp-cab ion-button { margin: 0; --border-radius: 8px; height: 30px; font-size: 11px; font-weight: 800; }
+    .panel-proveedor .pp-vacio { padding: 12px; font-size: 12.5px; color: #475569; text-align: center; }
+    .panel-proveedor .pp-lista { max-height: 260px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .panel-proveedor .pp-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 8px 12px; border-top: 1px solid #e2e8f0;
+    }
+    .panel-proveedor .pp-item strong { display: block; font-size: 13px; }
+    .panel-proveedor .pp-item small { display: block; font-size: 11px; color: #64748b; }
+    .panel-proveedor .pp-item ion-button { margin: 0; flex-shrink: 0; --border-radius: 8px; height: 30px; font-size: 11px; font-weight: 800; }
+
     .acciones-reporte {
       display: flex; gap: 10px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
       background: #fff; border-top: 1px solid #e2e8f0;
@@ -174,6 +193,12 @@ export class RecojoProveedorPage implements OnInit {
   condicionesEnvio = { llenado: true, ph: false, cambioValvula: false };
 
   serieBusqueda: string = '';
+  // Registro en bloque: cada cilindro escaneado se agrega solo (como LLENO), sin confirmar uno por uno.
+  // Se desmarca solo para registrar un cilindro VACÍO (pide motivo).
+  registroEnBloque = true;
+  // Corrección: reabre la lista de cilindros de un recojo ya informado (cargado / en ruta) para agregar o quitar.
+  editandoCarga = false;
+  @ViewChild('inputSerie') inputSerie?: IonInput;
   cilindroActual: any = null;
   estadoRecogido: 'LLENO' | 'VACIO' = 'LLENO';
   motivoVacio: string = '';
@@ -194,7 +219,7 @@ export class RecojoProveedorPage implements OnInit {
       checkmark, checkmarkCircle, searchOutline, qrCodeOutline, addCircleOutline,
       trashOutline, carOutline, navigateOutline, locationOutline, warningOutline,
       flagOutline, playOutline, checkmarkDoneCircleOutline, addOutline, arrowBackOutline, documentTextOutline,
-      closeOutline, downloadOutline, shareSocialOutline
+      closeOutline, downloadOutline, shareSocialOutline, createOutline, listOutline
     });
   }
 
@@ -265,6 +290,15 @@ export class RecojoProveedorPage implements OnInit {
     }
   }
 
+  /** Desde la lista: abre el recojo ya en modo edición (proveedor, condiciones, almacén y cilindros). */
+  async editarRecojo(r: any, ev: Event, numero?: number) {
+    ev.stopPropagation();
+    await this.abrirRecojo(r, numero);
+    if (this.vista === 'recojo' && this.estadoTransporte !== 'PENDIENTE' && this.estadoTransporte !== 'COMPLETADO') {
+      this.editandoCarga = true;
+    }
+  }
+
   /** Carga un recojo guardado y deja la pantalla en el paso donde se quedó. */
   private async cargarRecojo(id: number): Promise<boolean> {
     try {
@@ -290,6 +324,7 @@ export class RecojoProveedorPage implements OnInit {
         cambioValvula: !!r.cond_cambio_valvula
       };
       this.estadoTransporte = r.estado as EstadoTransporte;
+      this.editandoCarga = false;
       this.listaExpandida = false;
       this.fechasEtapas = {
         creado: r.created_at ? new Date(r.created_at) : undefined,
@@ -322,6 +357,8 @@ export class RecojoProveedorPage implements OnInit {
       this.cilindroActual = null;
       this.serieBusqueda = '';
       this.ubicacionActualTexto = '';
+      this.cilindrosEnProveedor = [];
+      this.panelProveedorAbierto = false;
       return true;
     } catch (e) {
       console.error(e);
@@ -413,6 +450,16 @@ export class RecojoProveedorPage implements OnInit {
   get registroBloqueado(): boolean {
     return this.estadoTransporte !== 'PENDIENTE';
   }
+  /** Se pueden agregar/quitar cilindros: antes de informar la carga, o al corregirla. */
+  get puedeEditarCilindros(): boolean {
+    return !this.registroBloqueado || this.editandoCarga;
+  }
+  /** Se puede editar la lista hasta que se registre el ingreso (también durante la verificación en almacén). */
+  get puedeReabrir(): boolean {
+    return !this.editandoCarga &&
+      (this.estadoTransporte === 'CARGADO' || this.estadoTransporte === 'EN_RUTA' ||
+       this.estadoTransporte === 'DESPERFECTO' || this.estadoTransporte === 'EN_VERIFICACION');
+  }
   get nombreProveedor(): string {
     return this.listaProveedores.find(p => String(p.id) === String(this.proveedorSeleccionadoId))?.razon_social || '';
   }
@@ -432,6 +479,114 @@ export class RecojoProveedorPage implements OnInit {
     if (c.ph) l.push('Prueba Hidrostática');
     if (c.cambioValvula) l.push('Cambio de válvula');
     return l.join(', ');
+  }
+
+  // ───────────── Cilindros que tiene el proveedor (según el historial de salida) ─────────────
+
+  cilindrosEnProveedor: { serie: string; gas: string; fecha: Date | null; condiciones: string }[] = [];
+  cargandoEnProveedor = false;
+  panelProveedorAbierto = false;
+  private tokenCargaProveedor = 0;
+
+  /** Los del proveedor que todavía no se agregaron a este recojo. */
+  get pendientesDelProveedor() {
+    const ya = new Set(this.listaCilindrosCargados.map(c => normalizarSerie(c.numero_serie)));
+    return this.cilindrosEnProveedor.filter(c => !ya.has(normalizarSerie(c.serie)));
+  }
+
+  /** Al cambiar el proveedor se vuelve a calcular qué cilindros tiene. */
+  async cambiarProveedor(valor: string | number) {
+    this.proveedorSeleccionadoId = valor;
+    this.cilindroActual = null;
+    this.cilindrosEnProveedor = [];
+    if (!valor) { this.panelProveedorAbierto = false; return; }
+    await this.cargarCilindrosDelProveedor();
+  }
+
+  alternarPanelProveedor() {
+    this.panelProveedorAbierto = !this.panelProveedorAbierto;
+    if (this.panelProveedorAbierto && this.cilindrosEnProveedor.length === 0 && !this.cargandoEnProveedor) {
+      this.cargarCilindrosDelProveedor();
+    }
+  }
+
+  /**
+   * Cilindros que siguen en el proveedor elegido: salieron hacia él (salida_cilindros),
+   * su última salida fue a ese proveedor y no figuran dentro de un almacén de Electrametal.
+   */
+  async cargarCilindrosDelProveedor() {
+    if (!this.proveedorSeleccionadoId) return;
+    const token = ++this.tokenCargaProveedor;
+    this.cargandoEnProveedor = true;
+    try {
+      const { data, error } = await this.supabase
+        .from('salida_cilindros')
+        .select('created_at, cilindros_egresados')
+        .contains('cilindros_egresados', JSON.stringify([{ destino_proveedor_id: this.proveedorSeleccionadoId }]))
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (error) throw error;
+
+      // Candidatos: la salida más reciente de cada serie hacia este proveedor
+      const candidatos = new Map<string, { serie: string; gas: string; fecha: Date | null; condiciones: string }>();
+      for (const sal of data || []) {
+        const lista: any[] = Array.isArray(sal.cilindros_egresados) ? sal.cilindros_egresados : [];
+        for (const c of lista) {
+          if (c?.destino_tipo !== 'PROVEEDOR') continue;
+          if (String(c?.destino_proveedor_id) !== String(this.proveedorSeleccionadoId)) continue;
+          const serie = String(c?.numero_serie || '').trim();
+          const clave = normalizarSerie(serie);
+          if (!serie || candidatos.has(clave)) continue;
+          candidatos.set(clave, {
+            serie,
+            gas: String(c?.tipo_gas || ''),
+            fecha: sal.created_at ? new Date(sal.created_at) : null,
+            condiciones: Array.isArray(c?.condiciones_envio) ? c.condiciones_envio.join(', ').replace('CAMBIO_VALVULA', 'Cambio de válvula') : ''
+          });
+        }
+      }
+
+      // Se descartan los que ya volvieron a un almacén o salieron después hacia otro destino
+      const lista = Array.from(candidatos.values());
+      const vigentes: typeof lista = [];
+      for (let i = 0; i < lista.length; i += 8) {
+        const lote = lista.slice(i, i + 8);
+        const res = await Promise.all(lote.map(async c => {
+          const ubic = await this.ubicacionEnNuestrosAlmacenes({ numero_serie: c.serie });
+          if (ubic.dentro) return null;
+          const ok = await this.validarEnProveedorElegido(c.serie);
+          return ok.ok ? c : null;
+        }));
+        res.forEach(r => { if (r) vigentes.push(r); });
+      }
+
+      if (token !== this.tokenCargaProveedor) return;   // el proveedor cambió mientras se calculaba
+      this.cilindrosEnProveedor = vigentes;
+    } catch (e) {
+      console.error('Error al leer los cilindros del proveedor:', e);
+      if (token === this.tokenCargaProveedor) this.cilindrosEnProveedor = [];
+      this.mostrarToast('No se pudieron leer los cilindros del proveedor.', 'danger');
+    } finally {
+      if (token === this.tokenCargaProveedor) this.cargandoEnProveedor = false;
+    }
+  }
+
+  /** Agrega uno de la lista del proveedor al recojo (como LLENO, igual que al escanear en bloque). */
+  async agregarDelProveedor(serie: string) {
+    const previo = this.registroEnBloque;
+    this.registroEnBloque = true;
+    this.serieBusqueda = serie;
+    try {
+      await this.buscarCilindro();
+    } finally {
+      this.registroEnBloque = previo;
+    }
+  }
+
+  async agregarTodosDelProveedor() {
+    for (const c of [...this.pendientesDelProveedor]) {
+      await this.agregarDelProveedor(c.serie);
+    }
   }
 
   // ───────────── 1. Recojo en el proveedor ─────────────
@@ -464,6 +619,30 @@ export class RecojoProveedorPage implements OnInit {
         return;
       }
 
+      // En el recojo el cilindro debe estar FUERA de nuestros almacenes (en el proveedor).
+      // Se toma en cuenta el último movimiento, las transferencias entre almacenes y,
+      // si nunca tuvo movimientos, el almacén registrado en la ficha del cilindro.
+      const ubic = await this.ubicacionEnNuestrosAlmacenes(data);
+      if (ubic.dentro) {
+        const nombreAlm =
+          this.listaAlmacenes.find(a => Number(a.id) === Number(ubic.almacenId))?.nombre || 'un almacén';
+        this.cilindroActual = null;
+        this.mostrarToast(
+          `El cilindro ${serie} figura dentro de ${nombreAlm} (propiedad de Electrametal); ` +
+          `no está en el proveedor ${this.nombreProveedor || ''}.`.trim(),
+          'warning'
+        );
+        return;
+      }
+
+      // Además debe estar en el proveedor ELEGIDO: su última salida tiene que haber sido hacia ese proveedor.
+      const enProv = await this.validarEnProveedorElegido(data.numero_serie);
+      if (!enProv.ok) {
+        this.cilindroActual = null;
+        this.mostrarToast(enProv.mensaje, 'warning');
+        return;
+      }
+
       const prop = await this.resolverPropietario(data);
       this.cilindroActual = {
         id: data.id,
@@ -475,11 +654,104 @@ export class RecojoProveedorPage implements OnInit {
       };
       this.estadoRecogido = 'LLENO';
       this.motivoVacio = '';
+
+      if (this.registroEnBloque) {
+        await this.agregarAListaCarga();
+        this.cilindroActual = null;
+      }
     } catch (e) {
       console.error(e);
       this.mostrarToast('Error al buscar el cilindro.', 'danger');
     } finally {
       this.buscando = false;
+      if (this.registroEnBloque) {
+        // Deja el campo limpio y con el cursor listo para el siguiente escaneo
+        this.serieBusqueda = '';
+        setTimeout(() => this.inputSerie?.setFocus(), 150);
+      }
+    }
+  }
+
+  /**
+   * Comprueba que el cilindro esté en el proveedor seleccionado, usando su ÚLTIMA salida
+   * (salida_cilindros.cilindros_egresados guarda destino_tipo, destino_proveedor_id y destino_nombre).
+   * Solo se llama cuando el cilindro ya está fuera de nuestros almacenes.
+   */
+  private async validarEnProveedorElegido(numeroSerie: string): Promise<{ ok: boolean; mensaje: string }> {
+    try {
+      const { data, error } = await this.supabase
+        .from('salida_cilindros')
+        .select('id, created_at, cilindros_egresados')
+        .contains('cilindros_egresados', JSON.stringify([{ numero_serie: numeroSerie }]))
+        .order('created_at', { ascending: false })
+        .limit(1);
+      if (error) throw error;
+
+      if (!data || data.length === 0) {
+        return {
+          ok: false,
+          mensaje: `El cilindro ${numeroSerie} no figura enviado a ningún proveedor; no se puede recoger de ${this.nombreProveedor || 'el proveedor'}.`
+        };
+      }
+
+      const lista: any[] = Array.isArray(data[0].cilindros_egresados) ? data[0].cilindros_egresados : [];
+      const item = lista.find(c => normalizarSerie(String(c?.numero_serie || '')) === normalizarSerie(numeroSerie));
+      if (!item) return { ok: true, mensaje: '' };
+
+      if (item.destino_tipo !== 'PROVEEDOR') {
+        const donde = String(item.destino_nombre || item.destino || 'otro destino').toUpperCase();
+        return {
+          ok: false,
+          mensaje: `El cilindro ${numeroSerie} salió por última vez hacia ${donde}, no hacia un proveedor.`
+        };
+      }
+
+      const mismoProveedor = item.destino_proveedor_id !== undefined && item.destino_proveedor_id !== null
+        ? String(item.destino_proveedor_id) === String(this.proveedorSeleccionadoId)
+        : this.normalizarTexto(item.destino_nombre) === this.normalizarTexto(this.nombreProveedor);
+
+      if (!mismoProveedor) {
+        const otro = String(item.destino_nombre || 'otro proveedor').toUpperCase();
+        return {
+          ok: false,
+          mensaje: `El cilindro ${numeroSerie} fue enviado a ${otro}, no a ${this.nombreProveedor || 'el proveedor seleccionado'}.`
+        };
+      }
+      return { ok: true, mensaje: '' };
+    } catch (e) {
+      console.warn('No se pudo verificar el proveedor del cilindro:', e);   // si falla, no se bloquea
+      return { ok: true, mensaje: '' };
+    }
+  }
+
+  /**
+   * Dice si el cilindro está dentro de alguno de nuestros almacenes.
+   *  1) Último movimiento (ingreso/salida/recojo) vía cilindro-estado.
+   *  2) Transferencia entre almacenes posterior a ese movimiento.
+   *  3) Sin ningún movimiento: se usa cilindros.almacen_id.
+   * Si no se puede consultar, no se bloquea (igual que antes).
+   */
+  private async ubicacionEnNuestrosAlmacenes(cil: any): Promise<{ dentro: boolean; almacenId: number | null }> {
+    try {
+      const estado: any = await obtenerEstado(this.supabase, normalizarSerie(cil.numero_serie));
+
+      if (estado && estaDentro(estado)) {
+        const transf = await this.almacenPorTransferencia(cil.numero_serie, estado);
+        return { dentro: true, almacenId: transf ?? Number(estado.almacenId) };
+      }
+
+      // Fuera según su último movimiento: solo vale una transferencia más reciente que ese movimiento
+      const transf = await this.almacenPorTransferencia(cil.numero_serie, estado, !!estado);
+      if (transf) return { dentro: true, almacenId: transf };
+
+      // Sin historial de movimientos: manda el almacén de la ficha del cilindro
+      if (!estado && cil.almacen_id) {
+        return { dentro: true, almacenId: Number(cil.almacen_id) };
+      }
+      return { dentro: false, almacenId: null };
+    } catch (e) {
+      console.warn('No se pudo verificar la ubicación del cilindro:', e);
+      return { dentro: false, almacenId: null };
     }
   }
 
@@ -633,7 +905,7 @@ export class RecojoProveedorPage implements OnInit {
   }
 
   async eliminarDeLista(index: number) {
-    if (this.registroBloqueado) return;
+    if (!this.puedeEditarCilindros) return;
     const item = this.listaCilindrosCargados[index];
     if (!item) return;
 
@@ -672,6 +944,40 @@ export class RecojoProveedorPage implements OnInit {
     } catch (e) {
       this.errorGuardado(e);
     }
+  }
+
+  /** Reabre la lista de cilindros para corregir un error (el recojo conserva su estado y su ruta). */
+  async reabrirCarga() {
+    const alerta = await this.alertCtrl.create({
+      header: 'Editar recojo',
+      message: 'Podrá cambiar el proveedor, las condiciones y los cilindros. Al terminar, presione "Listo".',
+      buttons: [
+        { text: 'Cancelar', role: 'cancel' },
+        { text: 'Continuar', handler: () => { this.editandoCarga = true; } }
+      ]
+    });
+    await alerta.present();
+  }
+
+  async terminarCorreccion() {
+    if (this.listaCilindrosCargados.length === 0) {
+      this.mostrarToast('El recojo debe tener al menos un cilindro.', 'warning');
+      return;
+    }
+    try {
+      await this.asegurarRecojo();   // guarda proveedor y condiciones editados
+    } catch (e) {
+      this.errorGuardado(e);
+      return;
+    }
+    this.editandoCarga = false;
+    this.cilindroActual = null;
+    this.serieBusqueda = '';
+    await this.registrarEventoBitacora(
+      `Carga corregida: ahora ${this.listaCilindrosCargados.length} cilindros ` +
+      `(${this.totalLlenos} llenos, ${this.totalVacios} vacíos).`
+    );
+    this.mostrarToast('Corrección guardada.', 'success');
   }
 
   // ───────────── Almacén de destino: avisar si los cilindros ya están ahí ─────────────
@@ -713,7 +1019,7 @@ export class RecojoProveedorPage implements OnInit {
   }
 
   /** Si el cilindro fue transferido a otro almacén después de su último movimiento, manda ese almacén. */
-  private async almacenPorTransferencia(numeroSerie: string, estado: any): Promise<number | null> {
+  private async almacenPorTransferencia(numeroSerie: string, estado: any, exigirFecha = false): Promise<number | null> {
     try {
       const { data, error } = await this.supabase
         .from('transferencias_almacenes')
@@ -727,6 +1033,8 @@ export class RecojoProveedorPage implements OnInit {
       if (isNaN(fechaTransf.getTime())) return null;
 
       const crudo = estado?.fecha ?? estado?.fechaMovimiento ?? estado?.fecha_movimiento ?? estado?.fechaSalida ?? estado?.created_at ?? null;
+      // Si hay un movimiento previo pero no se conoce su fecha, no se puede comparar: no se asume nada
+      if (exigirFecha && !crudo) return null;
       if (crudo) {
         const solo = String(crudo).match(/^(\d{4})-(\d{2})-(\d{2})$/);
         const base = solo ? new Date(Number(solo[1]), Number(solo[2]) - 1, Number(solo[3])) : new Date(crudo);
@@ -1170,10 +1478,13 @@ export class RecojoProveedorPage implements OnInit {
     this.motivoVacio = '';
     this.listaCilindrosCargados = [];
     this.estadoTransporte = 'PENDIENTE';
+    this.editandoCarga = false;
     this.ubicacionActualTexto = '';
     this.bitacoraRuta = [];
     this.listaExpandida = false;
     this.fechasEtapas = {};
+    this.cilindrosEnProveedor = [];
+    this.panelProveedorAbierto = false;
   }
 
   async seleccionarTab(tab: 'curso' | 'historial') {
@@ -1639,6 +1950,7 @@ export class RecojoProveedorPage implements OnInit {
   get mostrarLista(): boolean {
     return this.estadoTransporte === 'PENDIENTE' ||
       this.estadoTransporte === 'EN_VERIFICACION' ||
+      this.editandoCarga ||
       this.listaExpandida;
   }
   get puedeColapsarLista(): boolean {

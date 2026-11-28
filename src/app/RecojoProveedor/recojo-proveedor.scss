@@ -234,9 +234,19 @@ $borde: #e2e8f0;
 /* Lista */
 .lista-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  h4 { margin: 0; font-size: 14px; font-weight: 800; color: #334155; }
+  h4 { margin: 0 auto 0 0; font-size: 14px; font-weight: 800; color: #334155; }
+}
+
+/* Casilla "Registrar en bloque" sobre el campo de serie */
+.check-bloque {
+  display: block;
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #334155;
 }
 
 .chips {
@@ -509,6 +519,7 @@ $borde: #e2e8f0;
   }
 
   .btn-eliminar,
+  .btn-editar,
   .btn-comprobante {
     display: flex;
     align-items: center;
@@ -529,10 +540,16 @@ $borde: #e2e8f0;
     &:active { background: #fecaca; }
   }
 
+  .btn-editar {
+    background: $verde-claro;
+    color: $verde;
+    &:active { background: #bbf7d0; }
+  }
+
   .btn-comprobante {
-    background: #f1f5f9;
-    color: #0f172a;
-    &:active { background: #e2e8f0; }
+    background: #dbeafe;
+    color: #1d4ed8;
+    &:active { background: #bfdbfe; }
   }
 }
 

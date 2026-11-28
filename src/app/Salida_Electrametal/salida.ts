@@ -353,6 +353,7 @@ export class SalidaPage implements OnInit {
             ia: c.ia || null,
             propietario: c.propietario || propietarios.get(normalizarSerie(numeroSerie)) || null,
             duenoTipo: c.dueno_tipo || null,
+            entreClientes: !!c.entre_clientes,
             codigoProducto: c.codigo_producto || ''
           };
         })
@@ -631,6 +632,18 @@ export class SalidaPage implements OnInit {
       clearTimeout(this.searchTimeout);
     }
 
+    // Si se borra la serie, desaparece también el cilindro encontrado (datos, dueño y ubicación)
+    if (!valor.trim()) {
+      this.cilindroEncontrado = null;
+      this.productoActual = null;
+      this.duenoResuelto = null;
+      this.origenActualNombre = '';
+      this.origenActualEntidadNombre = '';
+      this.origenActualEntidadId = null;
+      this.origenActualFecha = null;
+      this.ajustarEstado();
+    }
+
     if (valor.trim().length >= 3) {
       // Búsqueda automática mientras se escribe: en silencio, sin avisos de "No encontrado"
       this.searchTimeout = setTimeout(() => {
@@ -662,22 +675,42 @@ export class SalidaPage implements OnInit {
   /**
    * Cómo se llama el despacho de un cilindro según su dueño y el destino:
    *  - a un cliente, cilindro de ELECTRAMETAL  -> ASIGNACION (se presta, solo lleno)
-   *  - a un cliente, cilindro del cliente      -> DEVOLUCION
+   *  - a su mismo cliente, cilindro del cliente -> DEVOLUCION
+   *  - a otro cliente, cilindro de un cliente   -> ASIGNACION (de un cliente a otro cliente)
    *  - a un proveedor                          -> PROVEEDOR
    */
-  private tipoDespachoDe(propietario: Propietario | null | undefined, duenoTipo?: string | null): TipoDespacho | null {
+  private tipoDespachoDe(
+    propietario: Propietario | null | undefined,
+    duenoTipo?: string | null,
+    entreClientes = false
+  ): TipoDespacho | null {
     if (!propietario) return null;
     if (this.tipoDestino === 'PROVEEDOR') return duenoTipo === 'PROVEEDOR' ? 'DEVOLUCION_PROVEEDOR' : 'PROVEEDOR';
-    return propietario === 'ELECTRAMETAL' ? 'ASIGNACION' : 'DEVOLUCION';
+    return propietario === 'ELECTRAMETAL' || entreClientes ? 'ASIGNACION' : 'DEVOLUCION';
+  }
+
+  /** El cilindro es de un cliente y el destino elegido es OTRO cliente (compara por RUC/DNI; si falta, por id). */
+  get entreClientesActual(): boolean {
+    if (this.tipoDestino !== 'CLIENTE' || this.propietarioCilindroActual !== 'CLIENTE') return false;
+    if (this.duenoResuelto?.tipo === 'PROVEEDOR') return false;
+    const dest = this.entidadActual();
+    if (!dest) return false;
+    const c = this.cilindroEncontrado?.clientes;
+    const cli = Array.isArray(c) ? c[0] : c;
+    const docDueno = String(cli?.num_documento || '').trim();
+    const docDestino = String(dest.ruc || dest.dni || dest.num_documento || dest.numero_documento || '').trim();
+    if (docDueno && docDestino) return docDueno !== docDestino;
+    const idDueno = this.cilindroEncontrado?.cliente_id;
+    return idDueno !== null && idDueno !== undefined && String(idDueno) !== String(dest.id);
   }
 
   get tipoDespachoActual(): TipoDespacho | null {
-    return this.tipoDespachoDe(this.propietarioCilindroActual, this.duenoResuelto?.tipo);
+    return this.tipoDespachoDe(this.propietarioCilindroActual, this.duenoResuelto?.tipo, this.entreClientesActual);
   }
 
   /** Tipo de despacho en curso: el de la lista si ya hay cilindros; si no, el del cilindro buscado. */
   get tipoDespachoActivo(): TipoDespacho | null {
-    if (this.listaCilindros.length > 0) return this.tipoDespachoDe(this.listaCilindros[0].propietario, this.listaCilindros[0].duenoTipo);
+    if (this.listaCilindros.length > 0) return this.tipoDespachoDe(this.listaCilindros[0].propietario, this.listaCilindros[0].duenoTipo, this.listaCilindros[0].entreClientes);
     return this.tipoDespachoActual;
   }
 
@@ -699,7 +732,7 @@ export class SalidaPage implements OnInit {
   }
 
   etiquetaDespacho(item: any): string {
-    const tipo = this.tipoDespachoDe(item?.propietario, item?.duenoTipo);
+    const tipo = this.tipoDespachoDe(item?.propietario, item?.duenoTipo, item?.entreClientes);
     if (tipo === 'ASIGNACION') return 'ASIGNACIÓN';
     if (tipo === 'DEVOLUCION') return 'DEVOLUCIÓN';
     if (tipo === 'PROVEEDOR') return 'ENVÍO A PROVEEDOR';
@@ -1033,7 +1066,7 @@ export class SalidaPage implements OnInit {
     // En un mismo despacho a un cliente no se mezclan cilindros de ELECTRAMETAL (Asignación / Préstamo)
     // con cilindros del cliente (Devolución): cada uno tiene reglas distintas.
     if (this.listaCilindros.length > 0
-      && this.tipoDespachoDe(this.listaCilindros[0].propietario, this.listaCilindros[0].duenoTipo) !== this.tipoDespachoDe(propietario, this.duenoResuelto?.tipo)) {
+      && this.tipoDespachoDe(this.listaCilindros[0].propietario, this.listaCilindros[0].duenoTipo, this.listaCilindros[0].entreClientes) !== this.tipoDespachoDe(propietario, this.duenoResuelto?.tipo, this.entreClientesActual)) {
       this.mostrarAlerta(
         'No se pueden mezclar',
         'En un mismo despacho no se pueden mezclar cilindros con condiciones distintas (Asignación, Devolución, envío a proveedor o devolución a proveedor). Regístralos en despachos separados.'
@@ -1084,7 +1117,9 @@ export class SalidaPage implements OnInit {
       // De quién es el cilindro (de ahí sale si es Asignación o Devolución)
       propietario,
       // Dueño real: ELECTRAMETAL, CLIENTE o PROVEEDOR (los del proveedor solo se devuelven)
-      duenoTipo: this.duenoResuelto?.tipo || null
+      duenoTipo: this.duenoResuelto?.tipo || null,
+      // Cilindro de un cliente que sale a otro cliente (se registra como Asignación)
+      entreClientes: this.entreClientesActual
     });
 
     this.cilindroEncontrado = null;
@@ -1222,7 +1257,7 @@ export class SalidaPage implements OnInit {
       return;
     }
 
-    if (new Set(this.listaCilindros.map(i => this.tipoDespachoDe(i.propietario, i.duenoTipo))).size > 1) {
+    if (new Set(this.listaCilindros.map(i => this.tipoDespachoDe(i.propietario, i.duenoTipo, i.entreClientes))).size > 1) {
       await this.mostrarAlerta(
         'No se pueden mezclar',
         'En un mismo despacho no se pueden mezclar cilindros con condiciones distintas (Asignación, Devolución, envío a proveedor o devolución a proveedor). Regístralos en despachos separados.'
@@ -1412,7 +1447,8 @@ export class SalidaPage implements OnInit {
         destino_tipo: this.tipoDestino,
         // Dueño del cilindro y condición del despacho (ASIGNACION / DEVOLUCION / PROVEEDOR), dentro del JSONB
         propietario: item.propietario,
-        tipo_despacho: this.tipoDespachoDe(item.propietario, item.duenoTipo),
+        tipo_despacho: this.tipoDespachoDe(item.propietario, item.duenoTipo, item.entreClientes),
+        entre_clientes: !!item.entreClientes,
         dueno_tipo: item.duenoTipo || null,
         codigo_producto: item.codigoProducto || '',
         // Envío a proveedor: siempre llenado (sale VACÍO); además P.H. y/o cambio de válvula si se marcaron
