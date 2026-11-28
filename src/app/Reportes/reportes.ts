@@ -128,7 +128,7 @@ export class ReportesPage {
   // ---- Datos en memoria (se leen una vez al entrar: así las búsquedas son instantáneas) ----
   cilindros: any[] = [];
   almacenes: string[] = [];
-  proveedores: { id: string; nombre: string; ruc: string }[] = [];
+  proveedores: { id: string; nombre: string; ruc: string; codigo?: string }[] = [];
   private mapAlm = new Map<string, string>();
   private mapCli = new Map<string, string>();
   private mapDoc = new Map<string, string>();
@@ -270,7 +270,8 @@ export class ReportesPage {
         .map(p => ({
           id: String(p.id),
           ruc: String(p.ruc || p.num_documento || ''),
-          nombre: String(p.razon_social || p.nombre_razon_social || p.nombre || p.ruc || '')
+          nombre: String(p.razon_social || p.nombre_razon_social || p.nombre || p.ruc || ''),
+          codigo: this.codigoVisible(p.codigo ?? p.codigo_proveedor, String(p.ruc || p.num_documento || ''))
         }))
         .filter(p => !!p.nombre)
         .sort((a, b) => a.nombre.localeCompare(b.nombre));
@@ -278,7 +279,7 @@ export class ReportesPage {
       this.listaClientes = clientes.map(c => ({
         nombre: String(c.nombre_razon_social || '').toUpperCase().trim(),
         ruc: String(c.num_documento || '').trim(),
-        codigo: String(c.codigo ?? c.codigo_cliente ?? c.id ?? '')
+        codigo: this.codigoVisible(c.codigo ?? c.codigo_cliente, String(c.num_documento || ''))
       }));
 
       await this.cargarUsuarios();
@@ -697,6 +698,14 @@ export class ReportesPage {
     return c?.condicion_cilindro ? `${estado} · ${String(c.condicion_cilindro).toUpperCase()}` : estado;
   }
 
+  /** Código que se ve en pantalla: el código propio si existe; si no, el RUC/DNI. Nunca el ID interno (UUID). */
+  private codigoVisible(codigo: any, ruc: string): string {
+    const c = String(codigo ?? '').trim();
+    const esUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(c);
+    if (c && !esUuid && c.length <= 14) return c;
+    return ruc || '-';
+  }
+
   /** Descripción del producto como en Linde: tipo de gas + capacidad (ej. "ACETILENO 6 m³"). */
   private descripcionProducto(c: any, gas: string): string {
     const cap = c ? String(this.capacidadDe(c) || '') : '';
@@ -745,7 +754,7 @@ export class ReportesPage {
     // Proveedores: los de la tabla `proveedores`
     this.proveedores.forEach(p => {
       const n = norm(p.nombre);
-      if (n) mapa.set('P:' + p.id, { clave: 'P:' + p.id, nombre: n, ruc: p.ruc || '', codigo: p.id, tipo: 'PROVEEDOR', idProv: p.id });
+      if (n) mapa.set('P:' + p.id, { clave: 'P:' + p.id, nombre: n, ruc: p.ruc || '', codigo: p.codigo || this.codigoVisible('', p.ruc), tipo: 'PROVEEDOR', idProv: p.id });
     });
 
     // Clientes: los de la tabla `clientes` que no son proveedores (un proveedor copiado como cliente se queda solo en proveedores)

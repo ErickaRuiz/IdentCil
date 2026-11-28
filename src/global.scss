@@ -60,3 +60,11 @@
   font-size: 11px;
   color: #64748b;
 }
+
+/* --- Áreas seguras (barra de estado y botones de navegación) ----------------
+   Todas las pantallas con ion-content dejan espacio abajo para que el último
+   elemento no quede tapado por los botones de navegación de Android. La parte
+   de arriba ya la resuelve ion-header/ion-toolbar. */
+ion-content {
+  --padding-bottom: env(safe-area-inset-bottom);
+}

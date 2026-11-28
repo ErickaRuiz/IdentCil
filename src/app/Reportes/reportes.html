@@ -280,7 +280,7 @@
       <ng-container *ngFor="let g of tabla.rel.productos">
         <div class="rel-prod">
           <span>Producto</span>
-          <b>{{ g.codigo }}</b>
+          <b *ngIf="g.codigo && g.codigo !== '-'">{{ g.codigo }}</b>
           <em>{{ g.descripcion }}</em>
           <i>{{ g.filas.length }}</i>
         </div>

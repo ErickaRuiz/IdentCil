@@ -516,9 +516,9 @@ export class RecojoComponent {
     return String(r?.observaciones || '').startsWith('Recojo de proveedor');
   }
 
-  /** Sin botón de documento en el historial: los recojos de proveedor SIEMPRE tienen su documento de devolución. */
-  sinDocumento(r: any): boolean {
-    return !this.esRecojoProveedor(r) && this.sinOrdenServicio(r);
+  /** Todos los recojos del historial tienen su documento: orden de servicio o DEVOLUCIÓN (con sus firmas). */
+  sinDocumento(_r: any): boolean {
+    return false;
   }
 
   /** Los recojos de proveedor recibidos llenos no tienen orden de servicio (solo los vacíos). */
@@ -2634,6 +2634,12 @@ export class RecojoComponent {
             pq.orden.id = await this.guardarOrdenServicio(pq.orden);
             if (pq.orden.id && pq.orden.firma) await this.guardarFirmaOrden(pq.orden.id, pq.orden.firma);
             if (pq.orden.id && pq.orden.firmaUsuario) await this.guardarFirmaUsuarioOrden(pq.orden.id, pq.orden.firmaUsuario);
+          } else if (pq.orden.firma || pq.orden.firmaUsuario) {
+            // Devolución del cliente: no hay orden de servicio, pero las firmas se guardan en una fila
+            // de DEVOLUCIÓN (sin servicios ni costo) para que el historial muestre el documento firmado.
+            const idDevolucion = await this.guardarDevolucionFirmada(pq.orden);
+            if (idDevolucion && pq.orden.firma) await this.guardarFirmaOrden(idDevolucion, pq.orden.firma);
+            if (idDevolucion && pq.orden.firmaUsuario) await this.guardarFirmaUsuarioOrden(idDevolucion, pq.orden.firmaUsuario);
           }
 
           registrados.push(pq);
@@ -3096,6 +3102,31 @@ export class RecojoComponent {
     };
   }
 
+  /** Guarda en `ordenes_servicio` la fila de DEVOLUCIÓN (sin servicios ni costo) que lleva las firmas. */
+  private async guardarDevolucionFirmada(orden: any): Promise<number | null> {
+    try {
+      const userRes = await this.supabase.supabase.auth.getUser();
+      const { data, error } = await this.supabase.supabase
+        .from('ordenes_servicio')
+        .insert([{
+          numero_serie: orden.serie,
+          cliente: orden.cliente,
+          sucursal: orden.sucursal,
+          servicios: [],
+          costo_total: 0,
+          estado: 'DEVOLUCION',
+          usuario_id: userRes?.data?.user?.id || null
+        }])
+        .select('id')
+        .single();
+      if (error) throw error;
+      return data?.id ?? null;
+    } catch (err) {
+      console.warn('No se pudieron guardar las firmas de la devolución:', err);
+      return null;
+    }
+  }
+
   /** Guarda la orden en `ordenes_servicio`. Si falla, el recojo igual queda bien guardado. */
   private async guardarOrdenServicio(orden: any): Promise<number | null> {
     try {
@@ -3431,7 +3462,7 @@ export class RecojoComponent {
    * Documento de DEVOLUCIÓN de un recojo de proveedor (todos los cilindros recogidos juntos, llenos o vacíos).
    * Sin costos: es la constancia de lo que devolvió el proveedor. Las firmas salen de `ordenes_servicio`.
    */
-  private async armarDevolucionProveedor(miembros: any[]): Promise<any> {
+  private async armarDevolucionProveedor(miembros: any[], rol: 'PROVEEDOR' | 'CLIENTE' = 'PROVEEDOR'): Promise<any> {
     const r0 = miembros[0];
     const cliente = String(r0.cliente || '').trim();
     const inventario = await this.buscarInventarioPorSeries(miembros.map(m => normalizarSerie(m.codigo_qr)));
@@ -3439,6 +3470,7 @@ export class RecojoComponent {
     let firmaUsuario: string | null = null;
     let firma: string | null = null;
     let usuario = '';
+    let docCliente = '';
     for (const m of miembros) {
       try {
         const ord = await this.armarOrdenHistorial(m);
@@ -3446,9 +3478,23 @@ export class RecojoComponent {
           firmaUsuario = ord.firmaUsuario || null;
           firma = ord.firma || null;
           usuario = String(ord.usuario || '');
+          docCliente = String(ord.clienteDocumento || '');
           break;
         }
       } catch { /* se sigue sin firmas */ }
+    }
+
+    // Devolución del cliente sin fila guardada (recojos anteriores): su documento se busca por el nombre
+    if (rol === 'CLIENTE' && !docCliente && cliente) {
+      try {
+        const { data: cli } = await this.supabase.supabase
+          .from('clientes')
+          .select('tipo_documento, num_documento')
+          .ilike('nombre_razon_social', this.escaparIlike(cliente))
+          .limit(1)
+          .maybeSingle();
+        if (cli?.num_documento) docCliente = `${cli.tipo_documento || 'DOC'}: ${cli.num_documento}`;
+      } catch { /* sale sin documento */ }
     }
 
     const prov = (this.listaProveedores || []).find((p: any) =>
@@ -3457,7 +3503,7 @@ export class RecojoComponent {
     const filas = miembros.map(m => ({
       serie: m.codigo_qr,
       cilindro: inventario.get(normalizarSerie(m.codigo_qr)) || {},
-      estadoCilindro: m.estado,
+      estadoCilindro: m.estado === 'Devolucion' ? 'Devolución' : m.estado,
       servicios: [{ nombre: String(m.motivo || '-'), detalle: '', costo: 0 }]
     }));
 
@@ -3465,7 +3511,7 @@ export class RecojoComponent {
       id: null,
       tipoDoc: 'DEVOLUCION',
       sinCosto: true,
-      rolEntrega: 'PROVEEDOR',
+      rolEntrega: rol,
       fecha: new Date(r0.fecha_recojo),
       sucursal: r0._almacen || '-',
       cliente,
@@ -3477,7 +3523,7 @@ export class RecojoComponent {
       cilindro: filas[0].cilindro,
       lista: filas,
       usuario,
-      clienteDocumento: prov?.ruc ? `RUC: ${prov.ruc}` : '',
+      clienteDocumento: rol === 'PROVEEDOR' ? (prov?.ruc ? `RUC: ${prov.ruc}` : '') : docCliente,
       firmaUsuario,
       firma
     };
@@ -3499,6 +3545,12 @@ export class RecojoComponent {
       // Recojo de proveedor: documento de DEVOLUCIÓN con todos sus cilindros (llenos y vacíos)
       if (this.esRecojoProveedor(r)) {
         this.abrirVisorPdf(await this.armarDevolucionProveedor(miembros));
+        return;
+      }
+
+      // Devolución del cliente (cilindros de ELECTRAMETAL): documento de DEVOLUCIÓN con sus firmas
+      if (miembros.every(m => m.estado === 'Devolucion')) {
+        this.abrirVisorPdf(await this.armarDevolucionProveedor(miembros, 'CLIENTE'));
         return;
       }
 
