@@ -185,6 +185,35 @@
         </select>
       </label>
 
+      <ng-container *ngIf="reporteActivo === 'calle'">
+        <label class="campo ancho">
+          <span>Cliente o proveedor</span>
+          <select [ngModel]="fCliente" (ngModelChange)="fCliente = $event; generar()">
+            <option value="">Todos</option>
+            <optgroup label="CLIENTES">
+              <option *ngFor="let c of listaSoloClientes" [value]="c.clave">{{ c.nombre }}{{ c.ruc ? ' · ' + c.ruc : '' }}</option>
+            </optgroup>
+            <optgroup label="PROVEEDORES">
+              <option *ngFor="let c of listaSoloProveedores" [value]="c.clave">{{ c.nombre }}{{ c.ruc ? ' · ' + c.ruc : '' }}</option>
+            </optgroup>
+          </select>
+        </label>
+        <label class="campo">
+          <span>Tipo de gas</span>
+          <select [ngModel]="fGas" (ngModelChange)="fGas = $event; generar()">
+            <option value="">Todos</option>
+            <option *ngFor="let g of gases" [value]="g">{{ g }}</option>
+          </select>
+        </label>
+        <label class="campo">
+          <span>Almacén</span>
+          <select [ngModel]="fAlmacen" (ngModelChange)="fAlmacen = $event; generar()">
+            <option value="">Todos</option>
+            <option *ngFor="let a of almacenes" [value]="a">{{ a }}</option>
+          </select>
+        </label>
+      </ng-container>
+
       <label class="campo ancho">
         <span>Buscar por serie, cliente, RUC o gas</span>
         <input type="text" placeholder="Escribe para filtrar..." [ngModel]="fTexto"
@@ -235,29 +264,106 @@
       </ion-button>
     </div>
 
-    <!-- Vista previa en tarjetas -->
-    <div class="vacio-hist" *ngIf="tabla.filas.length === 0">No hay registros con estos filtros.</div>
+    <!-- Relación de envases del cliente (pantalla tipo Linde, adaptada al celular) -->
+    <div class="rel-envases" *ngIf="tabla.rel">
+      <div class="rel-top">
+        <div class="rel-campo"><span>Sucursal</span><b>{{ tabla.rel.sucursal || 'TODAS' }}</b></div>
+        <div class="rel-campo"><span>Código</span><b>{{ tabla.rel.codigoCliente }}</b></div>
+        <div class="rel-campo"><span>RUC</span><b>{{ tabla.rel.ruc || '-' }}</b></div>
+        <div class="rel-campo rel-ancho"><span>{{ tabla.rel.tipo === 'PROVEEDOR' ? 'Proveedor' : 'Cliente' }}</span><b>{{ tabla.rel.cliente }}</b></div>
+      </div>
 
-    <div class="fila-card" *ngFor="let f of tabla.filas.slice(0, 50); let i = index" [class.alerta]="tabla.alertas[i]">
-      <div class="fila-titulo">{{ f[tabla.idxTitulo] }}</div>
-      <div class="fila-datos">
-        <div class="fd" *ngFor="let c of columnasSecundarias(tabla)" [class.barras]="c.i === tabla.idxBarras">
-          <span class="label">{{ c.t }}</span>
-          <ng-container *ngIf="c.i === tabla.idxBarras; else textoNormal">
-            <ng-container *ngIf="codigoBarrasDe(f[c.i]) as img; else sinBarras">
-              <img class="codbar" [src]="img" [alt]="'Código de barras ' + f[c.i]" />
-              <span class="codbar-txt">{{ f[c.i] }}</span>
-            </ng-container>
-            <ng-template #sinBarras><span class="valor">-</span></ng-template>
-          </ng-container>
-          <ng-template #textoNormal><span class="valor">{{ f[c.i] }}</span></ng-template>
+      <div class="rel-vacio" *ngIf="tabla.rel.productos.length === 0">
+        Este {{ tabla.rel.tipo === 'PROVEEDOR' ? 'proveedor' : 'cliente' }} no tiene cilindros en su poder con estos filtros.
+      </div>
+
+      <ng-container *ngFor="let g of tabla.rel.productos">
+        <div class="rel-prod">
+          <span>Producto</span>
+          <b>{{ g.codigo }}</b>
+          <em>{{ g.descripcion }}</em>
+          <i>{{ g.filas.length }}</i>
         </div>
+
+        <div class="rel-scroll">
+          <table class="rel-tabla">
+            <thead>
+              <tr>
+                <th class="c-suc">Suc</th>
+                <th class="c-sucursal">Sucursal</th>
+                <th class="c-cli">Cliente</th>
+                <th class="c-serie">Nro. serial</th>
+                <th class="c-ubic">Ubicación actual</th>
+                <th class="c-estado">Estado</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let f of g.filas.slice(0, 200)" [class.dev]="f.devuelto" [class.alerta]="f.alerta"
+                [class.sel]="relSel === f.serie" (click)="relSel = f.serie">
+                <td class="c-suc">{{ f.suc }}</td>
+                <td class="c-sucursal">{{ f.sucursal }}</td>
+                <td class="c-cli">{{ f.codCliente }}</td>
+                <td class="c-serie">{{ f.serie }}</td>
+                <td class="c-ubic">{{ f.ubicacion }}</td>
+                <td class="c-estado">{{ f.estado }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="mas" *ngIf="g.filas.length > 200">Se muestran 200 de {{ g.filas.length }}. El PDF y el Excel llevan todos.</p>
+      </ng-container>
+
+      <p class="rel-deslizar" *ngIf="tabla.rel.productos.length > 0">Desliza la tabla hacia los lados para ver todas las columnas.</p>
+
+      <!-- Pie: Ver también devueltos (rojo, como en el sistema de referencia) -->
+      <div class="rel-pie">
+        <label class="check-devueltos">
+          <input type="checkbox" [ngModel]="fDevueltos" (ngModelChange)="fDevueltos = $event; generar()" />
+          <span>Ver también devueltos</span>
+        </label>
+        <div class="rel-rango" *ngIf="fDevueltos">
+          <label class="campo">
+            <span>Desde</span>
+            <input type="date" [ngModel]="fDesde" [max]="fHasta" (ngModelChange)="fDesde = $event; generar()" />
+          </label>
+          <label class="campo">
+            <span>Hasta</span>
+            <input type="date" [ngModel]="fHasta" [min]="fDesde" (ngModelChange)="fHasta = $event; generar()" />
+          </label>
+        </div>
+        <div class="rel-total">{{ tabla.rel.total }} cilindro(s)</div>
       </div>
     </div>
 
-    <p class="mas" *ngIf="tabla.filas.length > 50">
-      Se muestran 50 de {{ tabla.filas.length }}. El PDF y el Excel llevan todos.
-    </p>
+    <div class="rel-aviso" *ngIf="reporteActivo === 'calle' && !tabla.rel">
+      Elige un <b>cliente</b> o un <b>proveedor</b> arriba para ver su relación de envases (con la opción de ver también los devueltos).
+    </div>
+
+    <div class="vacio-hist" *ngIf="tabla.filas.length === 0 && !tabla.rel">No hay registros con estos filtros.</div>
+
+    <!-- Vista previa en tarjetas (reportes sin relación de envases) -->
+    <ng-container *ngIf="!tabla.rel">
+      <div class="fila-card" *ngFor="let f of tabla.filas.slice(0, 50); let i = index" [class.alerta]="tabla.alertas[i]">
+        <div class="fila-titulo">{{ f[tabla.idxTitulo] }}</div>
+        <div class="fila-datos">
+          <div class="fd" *ngFor="let c of columnasSecundarias(tabla)" [class.barras]="c.i === tabla.idxBarras">
+            <span class="label">{{ c.t }}</span>
+            <ng-container *ngIf="c.i === tabla.idxBarras; else textoNormal">
+              <ng-container *ngIf="codigoBarrasDe(f[c.i]) as img; else sinBarras">
+                <img class="codbar" [src]="img" [alt]="'Código de barras ' + f[c.i]" />
+                <span class="codbar-txt">{{ f[c.i] }}</span>
+              </ng-container>
+              <ng-template #sinBarras><span class="valor">-</span></ng-template>
+            </ng-container>
+            <ng-template #textoNormal><span class="valor">{{ f[c.i] }}</span></ng-template>
+          </div>
+        </div>
+      </div>
+
+      <p class="mas" *ngIf="tabla.filas.length > 50">
+        Se muestran 50 de {{ tabla.filas.length }}. El PDF y el Excel llevan todos.
+      </p>
+    </ng-container>
   </section>
 
   <!-- ================= VISTA PREVIA (antes de descargar / imprimir / Excel) ================= -->
