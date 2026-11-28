@@ -40,7 +40,7 @@ export class IdentificacionFotoService {
   ) {}
 
   async identificar(): Promise<IdentificacionFoto | null> {
-    if (!(await this.detector.disponible())) {
+    if (!(await this.comprobarServicio())) {
       await this.avisar(
         'Servicio de IA no disponible',
         'No se pudo conectar con el servicio que lee el número de serie. ' +
@@ -79,6 +79,20 @@ export class IdentificacionFotoService {
           corregido: data.corregido,
         },
       };
+    }
+  }
+
+  /**
+   * Comprueba que el servicio responde, con un aviso en pantalla: si estaba
+   * apagado por falta de uso, arrancarlo lleva unos segundos.
+   */
+  private async comprobarServicio(): Promise<boolean> {
+    const carga = await this.loadingCtrl.create({ message: 'Conectando con el servicio de IA…' });
+    await carga.present();
+    try {
+      return await this.detector.disponible();
+    } finally {
+      await carga.dismiss().catch(() => undefined);
     }
   }
 

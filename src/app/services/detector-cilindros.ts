@@ -95,7 +95,15 @@ const MENSAJES_REVISION: Array<[string, string]> = [
 ];
 
 /** Tiempo máximo de espera. Con red móvil y fotos de varios MB conviene holgura. */
-const TIEMPO_MAXIMO_MS = 30_000;
+const TIEMPO_MAXIMO_MS = 45_000;
+
+/**
+ * Espera máxima para comprobar que el servicio responde. El servicio es
+ * serverless (AWS Lambda): tras un rato sin uso se apaga y la primera petición
+ * lo vuelve a arrancar, lo que puede tardar 15-20 s. Con un límite corto la
+ * app lo daría por caído justo cuando estaba arrancando.
+ */
+const TIEMPO_ARRANQUE_MS = 30_000;
 
 /** Lado mayor de la foto que se envía. El servicio trabaja a 2048 px. */
 const LADO_MAXIMO_PX = 2048;
@@ -180,7 +188,7 @@ export class DetectorCilindrosService {
     if (!this.baseUrl) return false;
     try {
       const cancelador = new AbortController();
-      const temporizador = setTimeout(() => cancelador.abort(), 4000);
+      const temporizador = setTimeout(() => cancelador.abort(), TIEMPO_ARRANQUE_MS);
       const respuesta = await fetch(`${this.baseUrl}/api/v1/health`, { signal: cancelador.signal });
       clearTimeout(temporizador);
       return respuesta.ok;
