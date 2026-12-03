@@ -1,4 +1,4 @@
-import { Component, ChangeDetectorRef } from '@angular/core';
+import { Component, ChangeDetectorRef, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule, NgClass } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { NavController } from '@ionic/angular';
@@ -174,6 +174,95 @@ export class ReportesPage {
   fDevueltos = false;  // reporte de asignación: ver también los cilindros devueltos (rango Desde/Hasta)
   relSel = '';         // fila tocada en la relación de envases (se resalta como en Linde)
   clientesCalle: { clave: string; nombre: string; ruc: string; codigo: string; tipo: 'CLIENTE' | 'PROVEEDOR'; idProv?: string }[] = [];
+
+  // Buscador de cliente / proveedor (por nombre, RUC o DNI)
+  buscaCli = '';
+  listaCliAbierta = false;
+
+  // El buscador se escribe en el mismo campo; los resultados salen debajo y se ajustan a lo que se ve sobre el teclado
+  @ViewChild('cliInputBusqueda') private cliInputBusqueda?: ElementRef<HTMLInputElement>;
+  listaAlto = 260;
+  private alturaBase = 0;
+  private tecladoAlto = 0;
+
+  private vvActualizar = () => { this.calcularAltoLista(); };
+  private tecladoMostrar = (e: any) => { this.tecladoAlto = Number(e?.keyboardHeight) || 0; this.calcularAltoLista(); };
+  private tecladoOcultar = () => { this.tecladoAlto = 0; this.calcularAltoLista(); };
+
+  /** Espacio extra abajo solo si el celular NO achicó la pantalla al salir el teclado (así no se cuenta dos veces). */
+  get espacioTeclado(): number {
+    const visible = Math.min(window.visualViewport?.height ?? Infinity, window.innerHeight);
+    return visible < this.alturaBase - 80 ? 0 : this.tecladoAlto;
+  }
+
+  /** Alto de la lista = lo que queda visible entre el campo y el teclado. */
+  private calcularAltoLista() {
+    const el = this.cliInputBusqueda?.nativeElement;
+    if (!el) return;
+    const vv = window.visualViewport;
+    const arriba = vv ? vv.offsetTop : 0;
+    const alto = vv ? vv.height : window.innerHeight;
+    const r = el.getBoundingClientRect();
+    this.listaAlto = Math.max(150, Math.floor(arriba + alto - r.bottom - 16 - this.espacioTeclado));
+    this.cdRef.detectChanges();
+  }
+
+  /** Sube el campo hasta arriba de la pantalla para que los resultados tengan sitio sobre el teclado. */
+  private llevarBuscadorArriba() {
+    this.cliInputBusqueda?.nativeElement.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    setTimeout(() => this.calcularAltoLista(), 350);
+  }
+
+  abrirBuscadorCli() {
+    if (this.listaCliAbierta) return;
+    this.alturaBase = window.innerHeight;
+    this.listaCliAbierta = true;
+    window.visualViewport?.addEventListener('resize', this.vvActualizar);
+    window.addEventListener('resize', this.vvActualizar);
+    window.addEventListener('keyboardWillShow', this.tecladoMostrar);
+    window.addEventListener('keyboardWillHide', this.tecladoOcultar);
+    setTimeout(() => this.llevarBuscadorArriba(), 250);   // cuando ya salió el teclado
+    setTimeout(() => this.llevarBuscadorArriba(), 650);
+  }
+
+  cerrarBuscadorCli() {
+    this.listaCliAbierta = false;
+    this.tecladoAlto = 0;
+    window.visualViewport?.removeEventListener('resize', this.vvActualizar);
+    window.removeEventListener('resize', this.vvActualizar);
+    window.removeEventListener('keyboardWillShow', this.tecladoMostrar);
+    window.removeEventListener('keyboardWillHide', this.tecladoOcultar);
+  }
+
+  private sinTildes(t: any): string {
+    return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  }
+
+  get clienteElegido() {
+    return this.clientesCalle.find(x => x.clave === this.fCliente) || null;
+  }
+
+  /** Resultados del buscador, separados en clientes y proveedores (máx. 40 de cada uno). */
+  get resultadosCli() {
+    const q = this.sinTildes(this.buscaCli);
+    const coincide = (x: { nombre: string; ruc: string; codigo: string }) =>
+      !q || this.sinTildes(x.nombre).includes(q) || String(x.ruc || '').includes(q) || this.sinTildes(x.codigo).includes(q);
+    const todos = this.clientesCalle.filter(coincide);
+    const clientes = todos.filter(x => x.tipo === 'CLIENTE');
+    const proveedores = todos.filter(x => x.tipo === 'PROVEEDOR');
+    return {
+      clientes: clientes.slice(0, 40), totalClientes: clientes.length,
+      proveedores: proveedores.slice(0, 40), totalProveedores: proveedores.length,
+      vacio: todos.length === 0
+    };
+  }
+
+  elegirCliente(clave: string) {
+    this.fCliente = clave;
+    this.buscaCli = '';
+    this.cerrarBuscadorCli();
+    this.generar();
+  }
 
   get listaSoloClientes() { return this.clientesCalle.filter(x => x.tipo === 'CLIENTE'); }
   get listaSoloProveedores() { return this.clientesCalle.filter(x => x.tipo === 'PROVEEDOR'); }
@@ -597,11 +686,69 @@ export class ReportesPage {
     this.fProp = '';
     this.fTipo = '';
     this.fCliente = '';
+    this.buscaCli = '';
+    this.cerrarBuscadorCli();
     this.fDevueltos = false;
     this.generar();
+
+    // Al abrir un reporte, la pantalla sube hasta su panel para que el buscador quede a la vista
+    if (this.reporteActivo) {
+      setTimeout(() => document.getElementById('panel-reporte')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+    }
+  }
+
+  private normTxt(t: any): string {
+    return String(t || '').toUpperCase().replace(/\s+/g, ' ').trim();
+  }
+
+  /** Lista del buscador: CLIENTES por un lado y PROVEEDORES por otro, sin repetidos. Sirve a los 4 reportes. */
+  private armarClientes() {
+    const norm = (t: any) => this.normTxt(t);
+    const esAlmacenOProv = (n: string) => !n || n.startsWith('CLIENTE SIN NOMBRE') || /^(ALMAC[EÉ]N|PROVEEDOR)\b/.test(n);
+    const provDe = (nombre: string, ruc: string) => this.proveedores.find(p =>
+      (!!ruc && !!p.ruc && p.ruc === ruc) || norm(p.nombre) === norm(nombre));
+
+    const mapa = new Map<string, { clave: string; nombre: string; ruc: string; codigo: string; tipo: 'CLIENTE' | 'PROVEEDOR'; idProv?: string }>();
+
+    // Proveedores: los de la tabla `proveedores`
+    this.proveedores.forEach(p => {
+      const n = norm(p.nombre);
+      if (n) mapa.set('P:' + p.id, { clave: 'P:' + p.id, nombre: n, ruc: p.ruc || '', codigo: p.codigo || this.codigoVisible('', p.ruc), tipo: 'PROVEEDOR', idProv: p.id });
+    });
+
+    // Clientes: los de la tabla `clientes` que no son proveedores (un proveedor copiado como cliente se queda solo en proveedores)
+    const agregar = (nombre: string, ruc: string, codigo = '') => {
+      const n = norm(nombre);
+      if (esAlmacenOProv(n) || provDe(n, ruc)) return;
+      const k = 'N:' + n;
+      const previo = mapa.get(k);
+      if (!previo) mapa.set(k, { clave: k, nombre: n, ruc: ruc || '', codigo, tipo: 'CLIENTE' });
+      else {
+        if (!previo.ruc && ruc) previo.ruc = ruc;   // se queda con el RUC si alguna de las versiones lo trae
+        if (!previo.codigo && codigo) previo.codigo = codigo;
+      }
+    };
+    this.listaClientes.forEach(x => agregar(x.nombre, x.ruc, x.codigo));
+    this.movs.filter(m => m.tipo !== 'INGRESO').forEach(m => agregar(m.cliente, m.ruc));
+    this.clientesCalle = Array.from(mapa.values()).sort((x, y) => x.nombre.localeCompare(y.nombre));
+  }
+
+  /** ¿Pertenece al cliente/proveedor elegido en el buscador? Sin elección, todo coincide. */
+  private coincideElegido(nombre: any, ruc: any, provId?: any): boolean {
+    const sel = this.clienteElegido;
+    if (!sel) return true;
+    if (sel.tipo === 'PROVEEDOR' && provId != null && provId !== '' && String(provId) === String(sel.idProv)) return true;
+    return (!!sel.ruc && String(ruc || '') === sel.ruc) || this.normTxt(nombre) === sel.nombre;
+  }
+
+  /** Texto para el subtítulo del reporte cuando hay alguien elegido. */
+  private sufijoElegido(): string {
+    const sel = this.clienteElegido;
+    return sel ? ` · ${sel.tipo === 'PROVEEDOR' ? 'Proveedor' : 'Cliente'}: ${sel.nombre}` : '';
   }
 
   generar() {
+    this.armarClientes();
     switch (this.reporteActivo) {
       case 'calle': this.tabla = this.repCalle(); break;
       case 'planta': this.tabla = this.repPlanta(); break;
@@ -743,36 +890,7 @@ export class ReportesPage {
       });
     const base = baseTodos.filter(i => !i.prov);   // asignación: solo clientes (lo que está en un proveedor no es asignación)
 
-    // ---- Lista del selector: CLIENTES por un lado y PROVEEDORES por otro, sin repetidos ----
-    const norm = (t: any) => String(t || '').toUpperCase().replace(/\s+/g, ' ').trim();
-    const esAlmacenOProv = (n: string) => !n || n.startsWith('CLIENTE SIN NOMBRE') || /^(ALMAC[EÉ]N|PROVEEDOR)\b/.test(n);
-    const provDe = (nombre: string, ruc: string) => this.proveedores.find(p =>
-      (!!ruc && !!p.ruc && p.ruc === ruc) || norm(p.nombre) === norm(nombre));
-
-    const mapa = new Map<string, { clave: string; nombre: string; ruc: string; codigo: string; tipo: 'CLIENTE' | 'PROVEEDOR'; idProv?: string }>();
-
-    // Proveedores: los de la tabla `proveedores`
-    this.proveedores.forEach(p => {
-      const n = norm(p.nombre);
-      if (n) mapa.set('P:' + p.id, { clave: 'P:' + p.id, nombre: n, ruc: p.ruc || '', codigo: p.codigo || this.codigoVisible('', p.ruc), tipo: 'PROVEEDOR', idProv: p.id });
-    });
-
-    // Clientes: los de la tabla `clientes` que no son proveedores (un proveedor copiado como cliente se queda solo en proveedores)
-    const agregar = (nombre: string, ruc: string, codigo = '') => {
-      const n = norm(nombre);
-      if (esAlmacenOProv(n) || provDe(n, ruc)) return;
-      const k = 'N:' + n;
-      const previo = mapa.get(k);
-      if (!previo) mapa.set(k, { clave: k, nombre: n, ruc: ruc || '', codigo, tipo: 'CLIENTE' });
-      else {
-        if (!previo.ruc && ruc) previo.ruc = ruc;   // se queda con el RUC si alguna de las versiones lo trae
-        if (!previo.codigo && codigo) previo.codigo = codigo;
-      }
-    };
-    this.listaClientes.forEach(x => agregar(x.nombre, x.ruc, x.codigo));
-    base.forEach(i => agregar(i.cliente, i.ruc));
-    this.movs.filter(m => m.tipo === 'RECOJO').forEach(m => agregar(m.cliente, m.ruc));
-    this.clientesCalle = Array.from(mapa.values()).sort((x, y) => x.nombre.localeCompare(y.nombre));
+    const norm = (t: any) => this.normTxt(t);
 
     const sel = this.clientesCalle.find(x => x.clave === this.fCliente) || null;
     const esProv = sel?.tipo === 'PROVEEDOR';
@@ -946,7 +1064,7 @@ export class ReportesPage {
   /** 2) Cilindros dentro de planta, por almacén, propietario y tipo de gas. */
   private repPlanta(): TablaReporte {
     // Al escribir una serie, RUC/DNI, cliente o gas se busca en todos los cilindros (dentro o fuera de planta) y se ignora el filtro de propietario
-    const buscando = !!this.fTexto.trim();
+    const buscando = !!this.clienteElegido;   // con alguien elegido se busca en todos sus cilindros, dentro o fuera de planta
     const items = this.cilindros
       .map(c => ({ c, s: this.situacion(c.numero_serie) }))
       .filter(x => buscando || x.s.estado !== 'FUERA')
@@ -972,7 +1090,7 @@ export class ReportesPage {
         if (this.fProp === 'CLIENTES') return !x.propio && !x.provId;
         return !!x.provId;   // PROVEEDORES
       })
-      .filter(x => this.coincide(this.fTexto, x.serie, x.propietario, x.ruc, x.gas, x.codigo))
+      .filter(x => this.coincideElegido(x.propietario, x.ruc, x.provId))
       .sort((a, b) => a.almacen.localeCompare(b.almacen) || String(a.serie).localeCompare(String(b.serie)));
 
     const porAlmacen = new Map<string, number>();
@@ -981,7 +1099,7 @@ export class ReportesPage {
     const deProv = items.filter(i => !!i.provId).length;
 
     const filtros = [this.fAlmacen && `Almacén: ${this.fAlmacen}`, this.fGas && `Gas: ${this.fGas}`,
-      !buscando && this.fProp && `Propietario: ${this.nombreProp()}`, this.fTexto && `Filtro: "${this.fTexto}"`]
+      !buscando && this.fProp && `Propietario: ${this.nombreProp()}`, this.clienteElegido && this.sufijoElegido().replace(' · ', '')]
       .filter(t => !!t).join(' · ');
 
     return {
@@ -1020,7 +1138,7 @@ export class ReportesPage {
     const limite = new Date(hoy.getFullYear(), hoy.getMonth() + meses + 1, 0, 23, 59, 59);
     let sinFecha = 0;
 
-    const items: { serie: string; gas: string; propietario: string; ph: string; venc: Date; vencida: boolean }[] = [];
+    const items: { serie: string; gas: string; propietario: string; ruc: string; provId: string; ph: string; venc: Date; vencida: boolean }[] = [];
     this.cilindros.forEach(c => {
       const m = /(\d{1,2})\s*\/\s*(\d{4})/.exec(String(c.ph || ''));
       if (!m || +m[1] < 1 || +m[1] > 12) { sinFecha++; return; }
@@ -1030,6 +1148,8 @@ export class ReportesPage {
         serie: c.numero_serie,
         gas: String(c.tipo_gas || '-').toUpperCase(),
         propietario: String(c.clientes?.nombre_razon_social || 'SIN CLIENTE').toUpperCase(),
+        ruc: String(this.proveedorDe(c)?.ruc || c.clientes?.num_documento || ''),
+        provId: this.proveedorDe(c)?.id || '',
         ph: `${String(+m[1]).padStart(2, '0')}/${m[2]}`,
         venc,
         vencida: venc < hoy
@@ -1037,7 +1157,7 @@ export class ReportesPage {
     });
 
     const lista = items
-      .filter(i => this.coincide(this.fTexto, i.serie, i.propietario))
+      .filter(i => this.coincideElegido(i.propietario, i.ruc, i.provId))
       .sort((a, b) => a.venc.getTime() - b.venc.getTime());
 
     const estado = (i: { venc: Date; vencida: boolean }) => {
@@ -1049,7 +1169,7 @@ export class ReportesPage {
     return {
       id: 'ph',
       titulo: 'Pruebas hidrostáticas vencidas o por vencer',
-      subtitulo: `Vencidas y las que vencen en los próximos ${meses} mes(es)`,
+      subtitulo: `Vencidas y las que vencen en los próximos ${meses} mes(es)${this.sufijoElegido()}`,
       cols: [{ t: 'Serie', w: 32 }, { t: 'Tipo de gas', w: 32 }, { t: 'Propietario', w: 60 }, { t: 'PH (mes/año)', w: 26 }, { t: 'Estado', w: 32 }],
       filas: lista.map(i => [i.serie, i.gas, i.propietario, i.ph, estado(i)]),
       alertas: lista.map(i => i.vencida),
@@ -1078,7 +1198,7 @@ export class ReportesPage {
     const lista = this.movs
       .filter(m => (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta))
       .filter(m => !this.fTipo || m.tipo === this.fTipo)
-      .filter(m => this.coincide(this.fTexto, m.serie, m.cliente, m.ruc, m.almacen, m.usuario))
+      .filter(m => this.coincideElegido(m.cliente, m.ruc))
       .sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
 
     const cuenta = (t: TipoMov) => lista.filter(m => m.tipo === t).length;
@@ -1088,7 +1208,8 @@ export class ReportesPage {
       id: 'movimientos',
       titulo: 'Movimientos de cilindros',
       subtitulo: `Del ${this.fDesde ? this.fmtIso(this.fDesde) : 'inicio'} al ${this.fHasta ? this.fmtIso(this.fHasta) : 'hoy'}`
-        + (this.fTipo ? ` · Solo ${etiqueta(this.fTipo as TipoMov).toLowerCase()}s` : ''),
+        + (this.fTipo ? ` · Solo ${etiqueta(this.fTipo as TipoMov).toLowerCase()}s` : '')
+        + this.sufijoElegido(),
       cols: [{ t: 'Fecha y hora', w: 26 }, { t: 'Movimiento', w: 17 }, { t: 'Serie', w: 24 }, { t: 'Gas', w: 20 }, { t: 'Cliente', w: 30 }, { t: 'Almacén', w: 20 }, { t: 'Motivo', w: 30 }, { t: 'Hecho por', w: 15 }],
       filas: lista.map(m => [
         this.fmtFechaHora(m.fecha),

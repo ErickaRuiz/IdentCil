@@ -3561,6 +3561,21 @@ export class RecojoComponent {
         if (o) ordenes.push(o);
       }
 
+      // Cilindros devueltos (sin servicio) del mismo recojo: salen en la misma hoja, con costo 0
+      const devueltos = miembros.filter(m => this.sinOrdenServicio(m));
+      if (ordenes.length > 0 && devueltos.length > 0) {
+        const inv = await this.buscarInventarioPorSeries(devueltos.map(m => normalizarSerie(m.codigo_qr)));
+        for (const m of devueltos) {
+          ordenes.push({
+            serie: m.codigo_qr,
+            cilindro: inv.get(normalizarSerie(m.codigo_qr)) || {},
+            estadoCilindro: 'Devolución',
+            servicios: [{ nombre: String(m.motivo || 'Devolución'), detalle: '', costo: 0 }],
+            total: 0
+          });
+        }
+      }
+
       if (ordenes.length === 0) {
         this.mostrarToast('Este recojo no tiene una orden de servicio guardada.', 'warning');
         return;

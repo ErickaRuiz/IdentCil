@@ -42,7 +42,7 @@ import {
   cashOutline,
   hourglassOutline,
   checkmarkCircleOutline,
-  alertCircleOutline, cardOutline } from 'ionicons/icons';
+  alertCircleOutline, cardOutline, shareSocialOutline } from 'ionicons/icons';
 
 import { SupabaseService } from '../services/supabase';
 import { normalizarSerie } from '../services/cilindro-estado';
@@ -139,7 +139,7 @@ export class HistorialSalidasPage {
     private exportador: ExportadorArchivosService,
     private identificacionFoto: IdentificacionFotoService
   ) {
-    addIcons({arrowBackOutline,qrCodeOutline,cameraOutline,documentTextOutline,calendarOutline,businessOutline,swapHorizontalOutline,locationOutline,personOutline,hourglassOutline,cashOutline,flaskOutline,readerOutline,createOutline,eyeOutline,trashOutline,chevronForwardOutline,cardOutline,downloadOutline,timeOutline,addCircleOutline,checkmarkDoneOutline,checkmarkCircleOutline,alertCircleOutline});
+    addIcons({arrowBackOutline,qrCodeOutline,cameraOutline,documentTextOutline,calendarOutline,businessOutline,swapHorizontalOutline,locationOutline,personOutline,hourglassOutline,cashOutline,flaskOutline,readerOutline,createOutline,eyeOutline,trashOutline,chevronForwardOutline,cardOutline,downloadOutline,timeOutline,addCircleOutline,checkmarkDoneOutline,checkmarkCircleOutline,alertCircleOutline,shareSocialOutline});
   }
 
   ionViewWillEnter() {
@@ -1015,6 +1015,42 @@ export class HistorialSalidasPage {
     if (!item) return;
     const { doc, numero } = await this.construirComprobante(item);
     await this.exportador.exportarPdf(doc, `comprobante_entrega_${numero}`);
+  }
+
+  /** Abre el menú de compartir del celular (WhatsApp, correo...) con el comprobante en PDF para enviarlo al cliente. */
+  async compartirComprobante(item: any, event?: Event) {
+    event?.stopPropagation();
+    if (!item || item._compartiendo) return;
+
+    item._compartiendo = true;
+    this.cdRef.detectChanges();
+    try {
+      const { doc, numero } = await this.construirComprobante(item);
+      const r = await this.exportador.compartirPdf(
+        doc.output('blob'),
+        `comprobante_entrega_${numero}.pdf`,
+        `Comprobante de entrega N° ${numero} - ${this.obtenerNombreEntidad(item)}`
+      );
+      if (r === 'descargado') {
+        const toast = await this.toastCtrl.create({
+          message: 'Este dispositivo no permite compartir directo. Se descargó el PDF para enviarlo desde sus archivos.',
+          duration: 5000,
+          color: 'warning'
+        });
+        await toast.present();
+      }
+    } catch (e) {
+      console.error('Error al compartir el comprobante', e);
+      const toast = await this.toastCtrl.create({
+        message: 'No se pudo compartir el comprobante: ' + ((e as any)?.message || e),
+        duration: 6000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      item._compartiendo = false;
+      this.cdRef.detectChanges();
+    }
   }
 
   // Muestra el comprobante tal como saldrá en el PDF, antes de descargarlo

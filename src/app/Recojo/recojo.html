@@ -20,24 +20,9 @@
         <img src="assets/icon/logo_ele.png" alt="Logo" class="brand-logo" />
       </div>
 
-      <div class="modo-recojo">
-        <button type="button" class="modo-btn" [class.activo]="modoRecojo === 'cliente'" (click)="cambiarModo('cliente')">
-          <ion-icon name="person-outline"></ion-icon>
-          <span>Recojo de cliente</span>
-        </button>
-        <button type="button" class="modo-btn" [class.activo]="modoRecojo === 'proveedor'" (click)="cambiarModo('proveedor')">
-          <ion-icon name="business-outline"></ion-icon>
-          <span>Recojo de proveedor</span>
-        </button>
-      </div>
-
       <p class="intro-text" *ngIf="modoRecojo === 'cliente'">
         Agrega todos los cilindros que vas a recoger del cliente (búscalos, escanéalos o elígelos de la lista de
         "Cilindros por recoger"). Al registrar el recojo, los cilindros vuelven al almacén que elijas, a nombre de {{ razonSocial }}.
-      </p>
-      <p class="intro-text" *ngIf="modoRecojo === 'proveedor'">
-        Escanea o escribe cada cilindro que recoges del almacén del proveedor: se agrega solo a la tabla
-        con su gas, código de producto, serie y capacidad. Al registrar, los cilindros vuelven al almacén que elijas.
       </p>
 
       <!-- Búsqueda por Código / Serie -->
@@ -225,141 +210,6 @@
         <p class="hint-text">Si no marcas ninguno, la orden de servicio queda solo como llenado.</p>
       </div>
       </div>
-    </ion-card-content>
-  </ion-card>
-
-  <!-- Recojo de cilindros de proveedor -->
-  <ion-card class="custom-card" *ngIf="modoRecojo === 'proveedor'">
-    <ion-card-content>
-
-      <ion-item fill="outline" class="custom-select">
-        <ion-label position="stacked">1. ¿De qué proveedor recoges? *</ion-label>
-        <ion-select [(ngModel)]="proveedorId" [ngModelOptions]="{standalone: true}" interface="popover"
-          placeholder="Elige el proveedor">
-          <ion-select-option *ngFor="let p of listaProveedores" [value]="p.id">{{ p.razon_social }}</ion-select-option>
-        </ion-select>
-      </ion-item>
-
-      <ion-item fill="outline" class="custom-select">
-        <ion-label position="stacked">2. ¿En qué almacén del proveedor estaban? *</ion-label>
-        <ion-select [(ngModel)]="almacenProveedor" [ngModelOptions]="{standalone: true}" interface="popover"
-          placeholder="Elige el almacén donde se dejaron">
-          <ion-select-option *ngFor="let alm of listaAlmacenes" [value]="alm.nombre">{{ alm.nombre }}</ion-select-option>
-        </ion-select>
-      </ion-item>
-
-      <ion-item fill="outline" class="custom-select">
-        <ion-label position="stacked">3. ¿A qué almacén de ELECTRAMETAL llegan? *</ion-label>
-        <ion-select [(ngModel)]="almacenDestinoId" [ngModelOptions]="{standalone: true}" interface="popover"
-          placeholder="Elige el almacén de destino">
-          <ion-select-option *ngFor="let alm of listaAlmacenes" [value]="alm.id">{{ alm.nombre }}</ion-select-option>
-        </ion-select>
-      </ion-item>
-
-      <ion-button expand="block" fill="outline" size="small"
-        style="--border-color: #0d9488; --color: #0d9488; margin: 4px 0 10px;"
-        [disabled]="!proveedorId || cargandoSalidasProv" (click)="traerCilindrosDeSalidaProveedor()">
-        <ion-spinner *ngIf="cargandoSalidasProv" name="crescent"></ion-spinner>
-        <ng-container *ngIf="!cargandoSalidasProv">
-          <ion-icon name="cube-outline" slot="start"></ion-icon>
-          Traer los cilindros de una salida a este proveedor
-        </ng-container>
-      </ion-button>
-
-      <p class="paso-titulo">4. Escanea o escribe cada cilindro (arriba), o trae toda una salida, y revisa su estado</p>
-
-      <!-- Una tarjeta por cilindro (se ve bien en el celular) -->
-      <div class="fila-prov" *ngFor="let f of filasProveedor; let i = index">
-        <div class="fila-prov-cab">
-          <strong class="fila-prov-serie">{{ f.serie }}</strong>
-          <span class="chip-gas" *ngIf="f.tipo_gas" [ngClass]="obtenerClaseBadgeGas(f.tipo_gas)">{{ f.tipo_gas }}</span>
-          <ion-button size="small" fill="clear" color="danger" (click)="quitarFila(i)" aria-label="Quitar cilindro">
-            <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
-          </ion-button>
-        </div>
-
-        <p class="fila-prov-meta">
-          Capacidad: <strong>{{ f.capacidad || '-' }}</strong>
-          <span *ngIf="f.codigo"> · Código de producto: <strong>{{ f.codigo }}</strong></span>
-        </p>
-        <p class="fila-prov-meta chica">
-          Marca: <strong>{{ f.marca || '-' }}</strong> · Año: <strong>{{ f.anio || '-' }}</strong> ·
-          P.H registrada: <strong>{{ f.phActual || '-' }}</strong>
-        </p>
-        <p class="fila-prov-meta chica" *ngIf="f.fechaSalida || f.lugar">
-          <span *ngIf="f.fechaSalida">Salió el <strong>{{ f.fechaSalida }}</strong></span>
-          <span *ngIf="f.lugar"> · Estaba en: <strong>{{ f.lugar }}</strong></span>
-        </p>
-
-        <span class="fila-prov-pregunta">¿En qué estado lo recibes?</span>
-        <div class="fila-prov-botones">
-          <button type="button" class="opcion" [class.activa]="f.estado === 'Lleno'" [disabled]="f.paraPH"
-            (click)="elegirEstado(f, 'Lleno')">Lleno</button>
-          <button type="button" class="opcion" [class.activa]="f.estado === 'Vacío'" [disabled]="f.paraPH"
-            (click)="elegirEstado(f, 'Vacío')">Vacío</button>
-        </div>
-
-        <ng-container *ngIf="!f.paraPH && f.estado === 'Vacío'">
-          <span class="fila-prov-pregunta">¿Por qué viene vacío? *</span>
-          <div class="fila-prov-botones">
-            <button type="button" class="opcion" *ngFor="let c of condicionesVacio" [class.activa]="f.condicion === c"
-              (click)="f.condicion = c">{{ c }}</button>
-          </div>
-        </ng-container>
-
-        <!-- Cilindro vacío: orden de servicio automática -->
-        <div class="servicios-box" *ngIf="!f.paraPH && f.estado === 'Vacío'">
-          <span class="servicios-titulo">MOTIVO DEL SERVICIO (marca con una X los que correspondan)</span>
-
-          <div class="servicio-fila" *ngFor="let sv of f.servicios">
-            <ion-checkbox [checked]="sv.marcado" labelPlacement="end"
-              (ionChange)="alternarServicio(sv, $event.detail.checked)">{{ sv.nombre }}</ion-checkbox>
-
-            <div class="servicio-extra" *ngIf="sv.marcado">
-              <ion-select *ngIf="sv.clave === 'valvula'" fill="outline" interface="popover"
-                placeholder="Tipo de marca *" [(ngModel)]="sv.marca" [ngModelOptions]="{standalone: true}">
-                <ion-select-option value="China">China</ion-select-option>
-                <ion-select-option value="Americana">Americana</ion-select-option>
-              </ion-select>
-              <ion-input type="number" inputmode="decimal" min="0" fill="outline" placeholder="Costo (S/)"
-                [(ngModel)]="sv.costo" [ngModelOptions]="{standalone: true}"></ion-input>
-            </div>
-          </div>
-
-          <p class="servicios-total">
-            Costo total del servicio: <strong>S/ {{ costoFila(f) | number:'1.2-2' }}</strong>
-          </p>
-          <p class="hint-text">Se creará su orden de servicio. Si no marcas ninguno, queda solo como llenado.</p>
-        </div>
-
-        <button type="button" class="opcion opcion-ph" [class.activa]="f.paraPH"
-          (click)="alternarParaPH(f, !f.paraPH)">
-          {{ f.paraPH ? '✓ ' : '' }}Estaba para P.H (prueba hidrostática)
-        </button>
-
-        <div class="fila-prov-ph" *ngIf="f.paraPH">
-          <span class="fila-prov-auto">Se recoge lleno y con su P.H</span>
-          <label class="fila-prov-campo">
-            <span>Fecha de la P.H *</span>
-            <input type="date" [(ngModel)]="f.fechaPH" [ngModelOptions]="{standalone: true}" [max]="hoyISO" />
-          </label>
-        </div>
-      </div>
-
-      <p class="total-proveedor" *ngIf="filasProveedor.length > 0">{{ resumenProveedor }}</p>
-      <p class="hint-text" *ngIf="filasProveedor.length === 0">Cuando escanees el primer cilindro aparecerá aquí con sus datos.</p>
-
-      <div class="button-group">
-        <ion-button expand="block" style="--background: #0d9488; --color: #ffffff;"
-          [disabled]="cargando || filasProveedor.length === 0" (click)="guardarRecojoProveedor()">
-          <ion-spinner *ngIf="cargando" name="crescent"></ion-spinner>
-          <span *ngIf="!cargando">
-            <ion-icon name="checkmark-done-outline" slot="start"></ion-icon>
-            Registrar recojo de proveedor
-          </span>
-        </ion-button>
-      </div>
-
     </ion-card-content>
   </ion-card>
 

@@ -187,6 +187,9 @@
         <button class="accion-btn pdf" (click)="verComprobante(item, $event)">
           <ion-icon name="eye-outline"></ion-icon> Ver
         </button>
+        <button class="accion-btn compartir" [disabled]="item._compartiendo" (click)="compartirComprobante(item, $event)">
+          <ion-icon name="share-social-outline"></ion-icon> Compartir
+        </button>
         <button *ngIf="puedeEliminar" class="accion-btn eliminar" (click)="confirmarEliminar(item, $event)">
           <ion-icon name="trash-outline"></ion-icon> Eliminar
         </button>

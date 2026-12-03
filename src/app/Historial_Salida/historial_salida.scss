@@ -93,8 +93,17 @@
   ion-icon { font-size: 1rem; }
   &.editar { color: #2563eb; background: #eff6ff; }
   &.pdf { color: #e11d48; background: #ffe4e8; }
+  &.compartir { color: #047857; background: #d1fae5; &:disabled { opacity: 0.6; } }
   &.eliminar { color: #dc2626; background: #fef2f2; }
-  &.detalle { margin-left: auto; background: transparent; color: #64748b; padding-right: 0; }
+  &.detalle { margin-left: auto; background: transparent; color: #64748b; padding-right: 0; order: 3; }
+  &.firma { order: 2; }
+
+  /* Los 4 botones principales van juntos en la primera fila (icono arriba, texto abajo) */
+  &.editar, &.pdf, &.compartir, &.eliminar {
+    order: 1; flex: 1 1 22%; min-width: 0;
+    flex-direction: column; justify-content: center; gap: 2px;
+    padding: 7px 2px; font-size: 0.7rem; line-height: 1.1;
+  }
 }
 
 /* ---------- Detalle ---------- */

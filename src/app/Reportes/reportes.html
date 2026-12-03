@@ -122,11 +122,58 @@
   </div>
 
   <!-- Panel del reporte elegido -->
-  <section class="bloque panel" *ngIf="reporteActivo && tabla">
+  <section class="bloque panel" id="panel-reporte" *ngIf="reporteActivo && tabla">
     <h2 class="panel-titulo">{{ tabla.titulo }}</h2>
 
     <!-- Filtros -->
     <div class="filtros">
+
+      <div class="campo ancho buscador-cli">
+        <span>Cliente o proveedor</span>
+
+        <!-- Ya elegido: se muestra como etiqueta con X para quitarlo -->
+        <div class="cli-elegido" *ngIf="clienteElegido as ce; else buscarCli">
+          <div class="cli-elegido-txt">
+            <b>{{ ce.nombre }}</b>
+            <small>{{ ce.tipo === 'PROVEEDOR' ? 'Proveedor' : 'Cliente' }}{{ ce.ruc ? ' · ' + ce.ruc : '' }}</small>
+          </div>
+          <button type="button" class="cli-quitar" (click)="elegirCliente('')" aria-label="Quitar selección">✕</button>
+        </div>
+
+        <ng-template #buscarCli>
+          <!-- Se escribe aquí mismo y los resultados salen justo debajo -->
+          <div class="cli-caja">
+            <input #cliInputBusqueda type="search" class="cli-input" placeholder="Escribe nombre, RUC o DNI..."
+              autocomplete="off" enterkeyhint="search" [(ngModel)]="buscaCli" (focus)="abrirBuscadorCli()"
+              (ngModelChange)="listaCliAbierta = true" />
+            <ion-icon name="search-outline" class="cli-lupa"></ion-icon>
+          </div>
+
+          <div class="cli-lista" *ngIf="listaCliAbierta" [style.maxHeight.px]="listaAlto">
+            <button type="button" class="cli-op cli-todos" (click)="elegirCliente('')">Todos los clientes y proveedores</button>
+
+            <ng-container *ngIf="resultadosCli as r">
+              <div class="cli-grupo" *ngIf="r.clientes.length > 0">CLIENTES ({{ r.totalClientes }})</div>
+              <button type="button" class="cli-op" *ngFor="let x of r.clientes" (click)="elegirCliente(x.clave)">
+                <b>{{ x.nombre }}</b>
+                <small *ngIf="x.ruc">{{ x.ruc }}</small>
+              </button>
+
+              <div class="cli-grupo" *ngIf="r.proveedores.length > 0">PROVEEDORES ({{ r.totalProveedores }})</div>
+              <button type="button" class="cli-op" *ngFor="let x of r.proveedores" (click)="elegirCliente(x.clave)">
+                <b>{{ x.nombre }}</b>
+                <small *ngIf="x.ruc">{{ x.ruc }}</small>
+              </button>
+
+              <div class="cli-vacio" *ngIf="r.vacio">No se encontró nada con "{{ buscaCli }}".</div>
+              <div class="cli-vacio" *ngIf="r.totalClientes > 40 || r.totalProveedores > 40">Se muestran los primeros 40. Sigue escribiendo para acotar.</div>
+            </ng-container>
+
+            <button type="button" class="cli-cerrar" (click)="cerrarBuscadorCli()">Cerrar lista</button>
+          </div>
+        </ng-template>
+
+      </div>
 
       <ng-container *ngIf="reporteActivo === 'movimientos'">
         <label class="campo">
@@ -186,18 +233,6 @@
       </label>
 
       <ng-container *ngIf="reporteActivo === 'calle'">
-        <label class="campo ancho">
-          <span>Cliente o proveedor</span>
-          <select [ngModel]="fCliente" (ngModelChange)="fCliente = $event; generar()">
-            <option value="">Todos</option>
-            <optgroup label="CLIENTES">
-              <option *ngFor="let c of listaSoloClientes" [value]="c.clave">{{ c.nombre }}{{ c.ruc ? ' · ' + c.ruc : '' }}</option>
-            </optgroup>
-            <optgroup label="PROVEEDORES">
-              <option *ngFor="let c of listaSoloProveedores" [value]="c.clave">{{ c.nombre }}{{ c.ruc ? ' · ' + c.ruc : '' }}</option>
-            </optgroup>
-          </select>
-        </label>
         <label class="campo">
           <span>Tipo de gas</span>
           <select [ngModel]="fGas" (ngModelChange)="fGas = $event; generar()">
@@ -214,11 +249,6 @@
         </label>
       </ng-container>
 
-      <label class="campo ancho">
-        <span>Buscar por serie, cliente, RUC o gas</span>
-        <input type="text" placeholder="Escribe para filtrar..." [ngModel]="fTexto"
-          (ngModelChange)="fTexto = $event; generar()" />
-      </label>
     </div>
 
     <!-- Resumen -->
